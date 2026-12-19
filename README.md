@@ -15,6 +15,10 @@ Then two ideas come into my mind immediately: at first I was thinking since a 3-
 
 And there are two research works that might be helpful for this research project: Set Transformer and Provenance Invariants. The former one fits well with the invariance idea, and the latter one can be supportive to the deductive reasoning of the generalization idea.
 
+## Agent
+
+If you are an AI agent working in this repo, read [AGENTS.md](./AGENTS.md) first. It points to the docs in [docs/](./docs/) (project overview, protocols, code map, findings, open questions) and explains how to set up and run the code.
+
 ## Future Work
 
 Check [TODO](./TODO.md)
