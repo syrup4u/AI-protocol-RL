@@ -1,0 +1,319 @@
+\documentclass{article}
+
+% Language setting
+% Replace `english' with e.g. `spanish' to change the document language
+\usepackage[english]{babel}
+
+% Set page size and margins
+% Replace `letterpaper' with `a4paper' for UK/EU standard size
+\usepackage[letterpaper,top=2cm,bottom=2cm,left=3cm,right=3cm,marginparwidth=1.75cm]{geometry}
+
+% Useful packages
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{pifont}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+\usepackage{graphicx} % Required for inserting images
+
+\title{Thinking Invariance and Generalization \\ in Learning Distributed Protocol}
+\author{Jintong Liu}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Team Members}
+
+Just me.
+
+\section{Motivation}
+
+% What is the context for the problem you are trying to solve? Why is this a problem that we should care about?
+Distributed protocols are notoriously difficult to design and implement correctly and efficiently. Usually, it takes years for researchers to design a protocol that satisfies some desirable safety properties and meets high-performance demands. If we can let AI itself learn to construct a distributed protocol that satisfies the safety properties we want, then we may be able to reduce the time on designing and implementing such a protocol. In recent years, some researchers have made efforts in this field\cite{aiprotocol}.
+
+However, one of the biggest problems in this field is that since no human knowledge should be injected during learning, the model has to learn from scratch and tries every possible state (i.e. input) to satisfy the safety properties in all cases. When the numbers of nodes in the consensus network, the possible states, and the rounds of the protocol increase, the size of the state or the input space will increase exponentially (which will be explained in Section~\ref{tt}). Besides, no error is tolerable considering the safety, which means the trained model should achieve 100\% accuracy. Thus, it is difficult to train a model to fit even an existing simple protocol, not to mention a complex one or creating a new one.
+
+In general, this problem comes from poor training speed and convergence of the model. If we can improve these two parts, it is possible that we can learn more protocols in more complicated settings.
+
+\section{Research Question}
+\label{sec:rq}
+
+We try to answer the following three questions:
+
+\begin{itemize}
+    \item How to define the input? Although it may sound tedious, it is extremely important because the input of a distributed protocol is different from most of the datasets in other scenarios.
+    \item Can we leverage the invariance in distributed protocols to accelerate the convergence?
+    \item Is it possible to generalize a model from a small number of nodes to a larger one?
+\end{itemize}
+
+\section{Related Work}
+\label{related}
+
+% What existing work is there for this problem? Why does fall short in answering the question of interest?
+There is no existing work trying to solve this specific problem since this is a brand new field. One research \cite{aiprotocol} tried to use AI to learn distributed protocols, but it mainly focused on the protocol side, i.e., how to train a model to learn existing protocols with no error and how to verify its correctness. We try to focus on the training side, i.e., how to accelerate the convergence of the model by leveraging some common knowledge in distributed protocol. Note that although it does not contribute to the safety properties, it may have a huge impact on the training process.
+
+Formal verification is another hot topic which is aiming at proving the correctness of distributed protocols. They use inductive invariant\cite{formal} as the stronger property, which can also imply the safety property. Provenance invariants \cite{provenance} is further developed to automatically derive the inductive invariants of a range of distributed protocols. It is thought provoking and may shed light on why generalization in learning distributed protocols may work.
+
+Convolutional Neural Network (CNN)\cite{lecun} is a good example for invariance and generalization. Although we aimed at distributed protocols which is completely different from vision tasks, we found that many features or methods exhibit similarities (e.g., translation invariance, locality, pooling). Besides, Deep Sets\cite{deepset} uses encoding and pooling to deal with set data and Set-Transformer\cite{settransformer} is a framework for attention-based permutation-invariant neural networks, which fit in well with our goal to leverage invariance in some distributed protocols.
+
+Other self-play algorithms\cite{selfplay, go} in different scenarios are also interesting and promising, indicating that this is a potential track worthy of exploration.
+
+\section{Technical Thought}
+\label{tt}
+
+\subsection{Simple Model of the Problems}
+
+In distributed protocols, there are states at each round, actions that each node take to reach next states, and a final result of satisfied or unsatisfied as the reward, which makes it suitable for Reinforce Learning (RL).
+
+First, let's consider why it is so difficult for a model to converge. Mainly there are two root causes, one is the enormous input space a.k.a. state space, the other one is uncertainty, i.e., intermediate states can result in the same final states and the same final state may have different rewards. We will focus more on the first one in this project.
+
+For some protocols that rely on broadcasting, every node in the system will make state transition based on its state and the messages from other nodes. For example, [1222] could be an input of a node before making the transition, where '1' is this node's state and '2' is other nodes' states in the messages. Assume there are $N$ nodes and $R$ rounds in a protocol, each round has $N_i$ possible input states and $N_o$ possible output states. Then we have the number of possible inputs to be $R \times N_i^{N}$, while the number of combinations of possible outputs will be $N_o^{R \times N_i^{N}}$. Note that one combination can be seen as a case in one full run of the protocol (reach final round). We can see that even the input space grows exponentially, not to mention the number of possible cases.
+
+\subsection{Example for Understanding}
+\label{tt:1}
+
+After quantifying the complexity of the problem, we can dive into the details of the ideas in this project. For better understanding, we use a simple game as the example to explain what we want to achieve and what optimization we can do to try to improve the performance of the learning.
+
+The game rules are defined as follow:
+
+\begin{itemize}
+    \item At the beginning there is a proposal waiting for voting.
+    \item Every participant has one vote, they can either vote or reject (not vote). For someone who's absent we can take them as reject. For convenience, we use '1' to represent decide to vote and '2' to represent not vote.
+    \item Everyone will broadcast their decisions to others.
+    \item If a proposal receives more than half of the votes, it passes. Otherwise it fails.
+    \item After one round (a fixed period of time), everyone will reach a conclusion on whether the proposal has passed. For convenience, we use '3' to represent 'pass' and '4' to represent 'fail'. Note that everyone can have their own conclusion and it does not have to be the same as others' conclusion.
+    \item Everyone must follow the rules, i.e., they are honest.
+\end{itemize}
+
+This is not a perfect game because usually one round is not enough to ensure the proposal is finalized, but it's enough for us to explain the ideas. We call it "SimpleMajority" and it will be served as a test protocol later in our implementation and experiments.
+
+Assume there are three participants in this game, then we can represent their opinions as an input sequence like [112]. We want the model to learn the "majority" rule in this game, which is also common in distributed protocols. If the model successfully learn this rule and there is no missing message, then everyone will reach the same conclusion '3' and we get the output sequence like [333].
+
+The first thing that comes into mind is that the transformer is good at dealing with sequence, and because it is self-attention, the model can also try to learn the relations between elements in the sequence. But is it that perfect for this kind of problem? What are the real characteristics of the input in this game?
+
+In fact, the input is not strictly a sequence because a sequence usually has an order. But let's take a look at [112], [121], [211], based on the rule we should get the same results no matter which input we have. This also holds true in most of the distributed protocols (we will discuss a bit later that in what kinds of protocols this does not hold true and how do we deal with them), since we only care about the message itself but not who sent it. More specifically, if person 1 receives '1' and '2' from other two persons, it does not matter who sent the '1' and who sent the '2'.
+
+That's one type of the invariance in distributed protocols. Instead of a sequence, the input is more like ballot boxes, each state represents a box and the node will collect the votes from other nodes for these boxes. Or more precisely, since the input is unordered, we can treat it as a set, which is permutation-invariant.
+
+By leveraging the invariance we are able to \textbf{reduce the size of the training dataset without compromising its coverage}, especially when the number of participants is big, which is helpful for convergence.
+
+\subsubsection{Generalization Explanation}
+\label{tt:2}
+
+As discussed in Section~\ref{related}, another type of the invariance is provenance invariants, which are useful in formal verification of distributed protocols. Basically, there are some invariants that must exist and hold throughout the whole process that can induce the safety of the protocols.
+
+And we also want to know if we can divide the participants into multiple groups, and have the model learn from local, generalize to global, which will be faster and easier to converge. But we should choose the grouping method carefully. We can use the same game above as an example: assume we have fifteen participants in this game, if we divide them into five groups and get [122], [122], [122], [111], [111], we will have three groups reach '4' and two groups reach '3'. If we still use the majority rule, we will reach '4', but there are nine '1's and only six '2's in the global view, which means we should finally reach '3'. An easy way to solve this problem is we can list all possible groups, which will be $C_{15}^{3}$ groups. Because inference is much faster than training, and the number of nodes in distributed protocol is normally less than 100, the number of groups will be acceptable in this case. Besides, there is almost no performance compromise on communication. We can use a layer to aggregate the results from groups to reach a final decision.
+
+In this way, the model only learns from a three-participant group and tries to generalize it to N-participant cases. Two questions are raised: (a) Is it safe to do so without considering the whole status? (b) Would that layer, for example, find majority or find min which functions like a softmax, be a kind of injected human knowledge? Because we want the model to learn the majority rule but not be injected by us.
+
+For (a), we can use provenance invariants and proof by contradiction to informally prove it is safe. If the provenance invariants do not exist and hold in any possible groups, then globally such provenance invariants do not exist and hold. If the protocol exists and is safe, then there must be a group or some groups have the same provenance invariants, and it is possible for the model to generalize the results from those groups to a full result. For example, if we should finally reach '3', then there must be at least a group reached '3'. Similarly, if the game rule of majority change to veto, that also holds.
+
+For (b), instead of using a pooling layer to do that, we can use another neural network to learn that aggregation method, which mitigates the problem of human knowledge injection.
+
+\subsubsection{Limitations}
+
+Still, there are some limitations for those ideas. (1) It is limited by the framework of existing protocols, which means it may not be able to learn a new protocol that does not have invariance or cannot be generalized. For example, for different number of nodes the protocol may have different behaviors. (2) Weighted message\cite{algorand} may have impact on the invariance. But we can manage to divide the weighted messages into multiple parts, and there still exists some kinds of invariance. (3) Byzantine fault tolerance with malicious node may have impact on the invariance, because in this case the identity of the nodes matters and we may need to check their conflict history messages.
+
+\subsection{Building Blocks}
+
+As discussed in Section~\ref{related}, Deep Sets and Set Transformer fits well with our problem, and they should be the model frameworks in our candidate list.
+
+\subsubsection{Encoding and Pooling}
+
+Similar to Deep Sets shown in Figure~\ref{fig:deepset}, we implement a input encoder before feeding the input into the MLP. It consists of a one-hot encoding to encode the round number and messages, and a mean pooling layer to gather all messages into a vector.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{figure/deepset.png}
+    \caption{Deep Sets Encoder\cite{deepset}}
+    \label{fig:deepset}
+\end{figure}
+
+\subsubsection{Set Transformer}
+
+There are two key parts in Set Transformer that makes it permutation-invariant. One is using encoder without position encoding, which makes the context the encoder generates permutation-equivalent. Then the context is served as the key and value vectors in the decoder, same as general transformers, as shown in Equation~\ref{eq:1}. However, the query vector it uses is a learnable parameter, aiming to summarize or extract the key information from the context.
+
+\begin{equation}
+\label{eq:1}
+    p_i = Attention(q_i, Z, Z), \quad \forall q_i \in Q
+\end{equation}
+
+The query vector will learn the attention scores and know how to extract the values from the context. Thus, the order of the elements in the context does not matter. Since the construction of the context is permutation-equivalent, the output of the decoder is permutation-invariant.
+
+We use Set Transformer as one underlying model option for different RL algorithms.
+
+\subsubsection{Protocol Reward}
+
+The protocol reward is designed based on or referred to the rules defined in the work\cite{aiprotocol}.
+
+\section{Design and Implementation}
+
+We design a framework for learning distributed protocols, as shown in Figure~\ref{fig:framework}. It includes different modules for different purposes, and some modules are designed to be extendable. Simulator can simulate state machines in distributed environment and do the transition, and generate all possible input patterns or filter inputs. Protocol defines rules and rewards for different distributed protocols. Model includes different base models, RL algorithms and an environment related to training. Modular design enables us to extend this framework easily to more methods and protocols.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{figure/framework.png}
+    \caption{A framework for learning distributed protocols. Some modules support plugin extension.}
+    \label{fig:framework}
+\end{figure}
+
+Currently, we implement two protocols: \textit{SimpleMajority} and \textit{AtomicCommit}. The former is a one round protocol mentioned in Section~\ref{tt:1} for test. Actor-Critic and Q-Network are implemented as the RL algorithms, including A2C, PPO and double DQN. The base models we use are MLP as the baseline, MLP-op as the optimized one with encoding and pooling, and Set Transformer.
+
+Three levels of invariance are provided to reduce the size of input patterns. Each level corresponds to one aspect of the input patterns, including initial state, crash pattern and message mask.
+
+\subsection{Generalization Design}
+
+As mentioned in Section~\ref{tt:2}, we also come up with a two-layer structure to see if we can transform the whole training problem to a divide-and-conquer problem. As shown in Figure~\ref{fig:generalization}, we can train a simple model (with less nodes and rounds) for inference, and an aggregation model at last step to integrate all final states in all groups.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{figure/generalization.png}
+    \caption{Two-layer structure for generalization}
+    \label{fig:generalization}
+\end{figure}
+
+Thus, the inference model can learn the "rules" in a simpler setting and distributed environment, and it can converge faster. The aggregation model plays a role as an amplifier, enabling the rules learned by the inference model to be applied to more nodes and rounds.
+
+\section{Experiments}
+
+First we do statistics of the size of training datasets, both for \textit{SimpleMajority} and \textit{AtomicCommit}, as demonstrated in Table~\ref{table:1}. Note that in \textit{SimpleMajority} the maximum number of failed nodes is $\text{Nodes} - 1$, and in \textit{AtomicCommit} the maximum number of failed nodes is $\text{Rounds} - 1$.
+
+\begin{table}[h]
+\centering
+\caption{The size of training datasets in different settings}
+\label{table:1}
+\begin{tabular}{c|llll}
+Protocol                & Nodes & Rounds & Full Size & Reduced Size \\ \hline
+\textit{SimpleMajority} & 5     & 1      & 46112     & 608          \\
+\textit{SimpleMajority} & 6     & 1      & 1171520   & 3118         \\
+\textit{AtomicCommit}   & 3     & 3      & 2024      & 330          \\
+\textit{AtomicCommit}   & 4     & 3      & 29200     & 1481         \\
+\textit{AtomicCommit}   & 5     & 3      & 376352    & 6796         \\
+\textit{AtomicCommit}   & 6     & 3      & 4460608   & 31868       
+\end{tabular}
+\end{table}
+
+We can see that compared to full datasets, reduced datasets are much smaller, which is beneficial for the efficiency of evaluating and sampling. We can cover edge cases easier and avoid diluting the dataset.
+
+Besides, we also evaluate the model trained on the reduced dataset and verified on the full dataset. The results in Table~\ref{table:2} show that applying invariance to reduce the size of datasets does not affect the correctness of the permutation-invariant models. If a permutation-invariant model can pass all cases in a reduced dataset, it can pass all cases in a full dataset.
+
+\begin{table}[h]
+\centering
+\caption{Verification of trained models in \textit{AtomicCommit}}
+\label{table:2}
+\begin{tabular}{l|cccc}
+\textbf{Model}  & \textbf{Nodes} & \textbf{Rounds} & \textbf{Reduced (Failed / Total)} & \textbf{Full (Failed / Total)} \\ \hline
+MLP             & 3              & 2               & 0 / 52                            & 69 / 200                       \\
+MLP-op          & 3              & 2               & 0 / 52                            & 0 / 200                        \\
+Set Transformer & 3              & 2               & 0 / 52                            & 0 / 200                        \\
+Set Transformer & 4              & 2               & 0 / 69                            & 0 / 1040                                              
+\end{tabular}
+\end{table}
+
+We set a limit on epochs to train the models, where an epoch consists of iterations of sampling and updating. Same number of samples and updates are guaranteed for same algorithm. We measure the success rate of training and epochs to converge in success cases for \textit{SimpleMajority} (denoted as $sm$) and \textit{AtomicCommit} (denoted as $ac$). We train each model in each setting for 10 times.
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figure/merged_success_rate.png}
+        \caption{Success rate}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figure/merged_convergence_comparison.png}
+        \caption{Convergence elapse}
+    \end{subfigure}
+    \caption{\centering Performance of different models in different settings. sm-3-1 means \textit{SimpleMajority} with 3 nodes and 1 round.}
+    \label{fig:converge}
+\end{figure}
+
+Finally, we evaluate the trained models in more-nodes-same-rounds settings. The results are listed in Table~\ref{table:3}.
+
+\begin{table}[h]
+\centering
+\caption{Generalization of models}
+\label{table:3}
+\begin{tabular}{lllc|l}
+\textbf{Model}  & \textbf{Algorithm} & \textbf{Protocol} & \textbf{Nodes-Rounds} & \textbf{Generalizable} \\ \hline
+MLP             & PPO                & SimpleMajority    & 3-1                            & \color{red}\ding{55} 4-1, \ding{55} 5-1           \\
+MLP             & DQN                & AtomicCommit      & 3-2                            & \color{red}\ding{55} 4-2, \ding{55} 5-2           \\
+MLP-op          & PPO                & SimpleMajority    & 3-1                            & \color{red}\ding{55} 4-1, \ding{55} 5-1           \\
+MLP-op          & DQN                & AtomicCommit      & 3-2                            & \color{red}\ding{55} 4-2, \ding{55} 5-2           \\
+Set Transformer & PPO                & SimpleMajority    & 3-1                            & \color{red}\ding{55} 4-1, \ding{55} 5-1           \\
+Set Transformer & DQN                & SimpleMajority    & 3-1                            & \color{green}\ding{52} 4-1, \ding{52} 5-1           \\
+Set Transformer & DQN                & AtomicCommit      & 3-2                            & \color{green}\ding{52} 4-2, \ding{52} 5-2, \ding{52} 6-2   
+\end{tabular}
+\end{table}
+
+Unfortunately, we don't have enough time to conduct experiments for our generalization design.
+
+\section{Discussion}
+
+\subsection{Results}
+%- What do the results show? How do they did relate to your research question? Where the results what you expected or did they surprise you?
+The results in Figure~\ref{fig:converge} illustrate that invariance can accelerate training and help the model converge, which answer the research question 2 in Section~\ref{sec:rq}.
+
+Besides, we notice that even using MLP we can still learn a protocol in different settings without the capacity of attention, sometimes MLP even takes less epochs to converge. That means attention is not the key part for convergence in those settings. Moreover, because of the structure, training a MLP is significantly faster than a transformer under same number of epochs.
+
+What surprises us is the generalization. At first, we assume that the model is not generalizable because the logical rules are hard to learn from input patterns. For MLP with both algorithms and Set Transformer with PPO, the experiment results validate our thought. However, when we evaluate the Set Transformer with DQN, it is generalizable with the settings of less than two rounds (we haven't tested more-rounds protocols), no matter increase how many nodes. This means the trained model truly learn the common rules.
+
+Here are some guesses of that consequence:
+
+\begin{itemize}
+    \item Invariance enables the model to focus on the "rules" rather than the patterns.
+    \item Attention is important for extracting key information from variable length sequences.
+    \item Using DQN to train the model can have the model learn from actions, not states.
+\end{itemize}
+
+\subsection{Open problems}
+
+There are still two problems that need to be solved if we want the model to learn any distributed protocols in any settings:
+
+\begin{itemize}
+    \item Scale of dataset and verification. As the number of nodes and rounds increase, the scale increases exponentially, which makes it impossible to traverse all possible input patterns. We need some ways to generate the dataset and do the evaluation "smarter".
+    \item The root cause of the convergence issue is the ambiguity and divergence of the path, which cannot be fully solved by invariance and generalization. We need to focus on algorithms and some other designs like rewards or constraints.
+\end{itemize}
+
+\subsection{Future Work}
+
+Because of the time limit, further steps (e.g., generalization, more tests, complex protocols, optimization, formal mathematical model) are left as the future work.
+
+\section{Conclusion}
+
+Using AI to learn distributed protocols without human knowledge is a new promising field. However, convergence is a big challenge when training a model for a protocol. This work focuses on the training side, discusses invariance and generalization in model training. The experimental results show that invariance is a potential way to accelerate the training and help models converge.
+
+\section{Acknowledgement}
+
+Thanks to Yujie Hui, Professor Yang Wang and Professor Andrew Perrault, their work on learning distributed protocol provides a chance for me to think about this field and some knowledge for me to define the problem.
+
+A special shout out to my friend Yuxiang Luo, who spared his time to discuss with me, including RL knowledge and all problems related to RL. Before I work on this project, I know nothing about RL.
+
+\begin{thebibliography}{9}
+\bibitem{aiprotocol}
+Hui, Yujie, et al. "Learning distributed protocols with zero knowledge." NeurIPS 2023.
+\bibitem{formal}
+DuoAI: Fast, Automated Inference of Inductive Invariants for Verifying Distributed Protocols.
+Jianan Yao, Runzhou Tao, Ronghui Gu, and Jason Nieh.
+OSDI 2022.
+\bibitem{provenance}
+Tony Nuda Zhang, Keshav Singh, Tej Chajed, Manos Kapritsos, and Bryan Parno. 2025. Basilisk: using provenance invariants to automate proofs of undecidable protocols. In Proceedings of the 19th USENIX Conference on Operating Systems Design and Implementation (OSDI '25). USENIX Association, USA, Article 1, 1–17.
+\bibitem{lecun}
+LeCun, Y., Bengio, Y. \& Hinton, G. Deep learning. Nature 521, 436–444 (2015). https://doi.org/10.1038/nature14539
+\bibitem{deepset}
+Zaheer, M., Kottur, S., Ravanbakhsh, S., Poczos, B., Salakhutdinov, R. R., Smola, A. J. (2017). Deep sets. Advances in neural information processing systems, 30.
+\bibitem{settransformer}
+Lee, Juho, Lee, Yoonho et al. Set Transformer: A Framework for Attention-based Permutation-Invariant Neural Networks. Proceedings of the 36th International Conference on Machine Learning, 2019.
+\bibitem{selfplay}
+P. Khanchandani, O. Richter, L. Rusch and R. Wattenhofer, "Learning Algorithms with Self-Play: A New Approach to the Distributed Directory Problem," 2021 IEEE 33rd International Conference on Tools with Artificial Intelligence (ICTAI), Washington, DC, USA, 2021, pp. 501-505, doi: 10.1109/ICTAI52525.2021.00081.
+\bibitem{go}
+Silver, D., Schrittwieser, J., Simonyan, K. et al. Mastering the game of Go without human knowledge. Nature 550, 354–359 (2017). https://doi.org/10.1038/nature24270
+\bibitem{algorand}
+Gilad, Yossi; Hemo, Rotem; Micali, Silvio; Vlachos, Georgios; Zeldovich, Nickolai. "Algorand: Scaling Byzantine Agreements for Cryptocurrencies". SOSP '17: Proceedings of the 26th Symposium on Operating Systems Principles.
+\end{thebibliography}
+
+\end{document}

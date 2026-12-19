@@ -1,0 +1,60 @@
+\documentclass{article}
+
+% Language setting
+% Replace `english' with e.g. `spanish' to change the document language
+\usepackage[english]{babel}
+
+% Set page size and margins
+% Replace `letterpaper' with `a4paper' for UK/EU standard size
+\usepackage[letterpaper,top=2cm,bottom=2cm,left=3cm,right=3cm,marginparwidth=1.75cm]{geometry}
+
+% Useful packages
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+
+\begin{document}
+
+\textbf{Symbol Definition}
+
+\begin{itemize}
+    \item $N$ is the number of nodes, $R$ is the number of rounds to reach consensus.
+    \item $S_{i,r}$ is the status of the node $i$ after round $r$, $S_{i,0}$ is the initial status of the node $i$.
+    \item $D_{i,r}$ is the decision of the node $i$ after round $r$, $D_{i,0}$ is the initial decision of the node $i$.
+    \item $M_{i,j,r}$ is the message sending from the node $i$ to the node $j$ at round $r$.
+\end{itemize}
+
+\textbf{Basic rules}
+
+\begin{enumerate}
+    \item $N >= 3$ and $R >= 1$ and $i \in \{1,2,...,N\}$ and $j \in \{1,2,...,N\}$
+    \item $( \forall i,r, S_{i,r} \in \{Active, Crashed\}$
+    \item $S_{i,r}=Crashed \Longrightarrow \forall r'>r, S_{i,r'}=Crashed$
+    \item $( S_{i,r-1}=Active, S_{i,r}=Crashed ) \Longrightarrow ( M_{i,j,r} \in \{D_{i,r-1}, Lost\}, M_{i,i,r}=D_{i,r-1} )$
+    \item $( S_{i,r-1}=Active, S_{i,r}=Active ) \Longrightarrow M_{i,j,r}=D_{i,r-1}$
+    \item $S_{i,r-1}=Crashed \Longrightarrow ( M_{i,j,r}=Lost, D_{i,r} \in \{Lost, FinalDecision\} )$
+    \item $S_{i,0} = Active, D_{i,0} \in \{InitialDecision\}$
+    \item $( \exists i, r, D_{i,r} \in \{Lost, FinalDecision\} ) \Longrightarrow ( \forall r'>r, D_{i,r'} = D_{i,r} )$
+\end{enumerate}
+
+\textbf{Atomic Commit}
+
+\begin{enumerate}
+    \item $InitialDecision \in \{init\_commit, init\_abort\}, FinalDecision \in \{final\_commit, final\_abort\}$
+    \item $\forall i, D_{i, R} \in \{FinalDecision, Lost\}$
+    \item $\not\exists i,j, D_{i,R}=final\_commit \land D_{j,R}=final\_abort$
+    \item $( \exists i, D_{i,0}=init\_abort ) \Longrightarrow ( \not\exists i, D_{i,R}=final\_commit )$
+    \item $( \forall i, D_{i,0}=init\_commit ) \land ( \not\exists r, S_{i,r}=Crashed ) \Longrightarrow ( \forall i, D_{i,R}=final\_commit)$
+\end{enumerate}
+
+\textbf{Consensus}
+
+\begin{enumerate}
+    \item $InitialDecision \in \{init\_zero, init\_one\}, FinalDecision \in \{final\_zero, final\_one\}$
+    \item $\forall i, D_{i, R} \in \{FinalDecision, Lost\}$
+    \item $\not\exists i,j, D_{i,R}=final\_zero \land D_{j,R}=final\_one$
+    \item $( \not\exists i, D_{i,0}=init\_zero ) \Longrightarrow ( \not\exists i, D_{i,R}=final\_zero )$
+    \item $( \not\exists i, D_{i,0}=init\_one ) \Longrightarrow ( \not\exists i, D_{i,R}=final\_one )$
+\end{enumerate}
+
+\end{document}

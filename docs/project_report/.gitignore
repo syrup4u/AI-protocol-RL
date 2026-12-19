@@ -1,0 +1,16 @@
+# LaTeX build outputs
+*.pdf
+!fig/*.pdf
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+_final_bibtex.tex
+__pycache__/

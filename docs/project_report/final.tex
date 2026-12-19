@@ -1,0 +1,229 @@
+\documentclass{article}
+\usepackage{csquotes}
+
+% Language setting
+% Replace `english' with e.g. `spanish' to change the document language
+\usepackage[english]{babel}
+
+% Set page size and margins
+% Replace `letterpaper' with `a4paper' for UK/EU standard size
+\usepackage[letterpaper,top=2cm,bottom=2cm,left=3cm,right=3cm,marginparwidth=1.75cm]{geometry}
+
+% Useful packages
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{pifont}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{pifont}
+\usepackage{multirow}
+
+\usepackage{enumitem}
+\setlist[enumerate]{itemsep=0pt, parsep=0pt, topsep=0pt}
+\setlist[itemize]{itemsep=0pt, parsep=0pt, topsep=0pt}
+
+\usepackage[backend=biber, sorting=none]{biblatex}
+\addbibresource{ref.bib}
+
+\title{A Study of AI’s Capability of Designing Distributed Protocols}
+\author{Jintong Liu}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Motivation}
+
+Distributed protocols~\cite{paxos, raft, pbft, algorand, hotstuff} is an important part in distributed systems, it defines sets of rules for communication, coordination and consistency among multiple independent nodes to act as a unified system, providing fault tolerance for the case in which some nodes may crash at arbitrary time. However, designing and optimizing a practical distributed protocol is challenging due to its complex logic and proof of correctness, often taking decades of efforts.
+
+Recently, AI has a rapid growth~\cite{transformer, tensorflow, alpa, GAN, diffusion-1, diffusion-2} and shows its great potential in many fields~\cite{diffusion-2, alphago, tao-math-x, gpt3, agent, agent2}. That raises a question: Can AI techniques be used to design a correct and sound distributed protocols?
+
+In this project, we tried to understand AI's capability and limitations of designing distributed protocols. Two topics are studied: (1) Reinforcement Learning (RL) and (2) Large Language Model (LLM).
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Protocol Model}
+\label{sec:protocol}
+
+Two distributed protocols are used to evaluate different AI techniques: synchronous Atomic Commit and synchronous Primary Backup consensus. In this section, we will define the problems and model them in a mathematical way. The evaluations for both RL and LLM methods in the following sections depends on those definitions.
+
+\subsection{Problem Statement}
+
+Distributed protocols are run by state machines in a distributed environment, e.g., a cluster. There are some \textbf{basic rules} that exist in the environment of those two protocols:
+
+\begin{enumerate}
+    \item The environment will ensure there are at least three nodes (or more nodes), and there can be multiple rounds to reach a consensus.
+    \item In each round, every node will broadcast its state to all other nodes. If a node crashes in this round, it may broadcast its state only to some or none of the other nodes. Already crashed nodes will never recover thus they will not broadcast their states in the future rounds. Nodes may crash at any round.
+    \item A node is able to make a decision before it crashes if it receives all other nodes' messages. Thus at the last round, we assume all live nodes can still make transition even if they may crash at the last round.
+    \item All nodes start with initial states.
+    \item Once a node sends its state to other nodes, the message will not be modified or lost in the middle.
+    \item We only consider the states of live nodes at last to verify the correctness of the protocol.
+\end{enumerate}
+
+For each protocol, it has its own safety properties, which can be described by protocol requirements.
+
+\textbf{Atomic Commit requirements}:
+
+\begin{enumerate}
+    \item Two initial states: {\tt LocalAbort}, {\tt LocalCommit}. Two final states: {\tt Abort}, {\tt Commit}.
+    \item All live nodes must reach final states.
+    \item No final states contradict any other final states, i.e., {\tt Abort} and {\tt Commit} cannot exist simultaneously.
+    \item If {\tt LocalAbort} exists, no nodes can {\tt Commit}.
+    \item If all nodes start with {\tt LocalCommit} and no nodes crash, all nodes should {\tt Commit}.
+\end{enumerate}
+
+\textbf{Consensus requirements}:
+
+\begin{enumerate}
+    \item Two initial states: {\tt LocalZero}, {\tt LocalOne}. Two final states: {\tt Zero}, {\tt One}.
+    \item All live nodes must reach final states.
+    \item No final states contradict any other final states, i.e., {\tt Zero} and {\tt One} cannot exist simultaneously.
+    \item A final state must have a corresponding initial state, e.g., if there is no {\tt LocalZero} in all initial states, then {\tt Zero} should not exist in all final states.
+\end{enumerate}
+
+\subsection{Formal Definition}
+
+The rules described above can be transformed into formal definitions.
+
+For \textbf{symbol definitions}:
+
+\begin{itemize}
+    \item $N$ is the number of nodes, $R$ is the number of rounds to reach consensus.
+    \item $S_{i,r}$ is the status of the node $i$ after round $r$, $S_{i,0}$ is the initial status of the node $i$.
+    \item $D_{i,r}$ is the decision of the node $i$ after round $r$, $D_{i,0}$ is the initial decision of the node $i$.
+    \item $M_{i,j,r}$ is the message sending from the node $i$ to the node $j$ at round $r$.
+\end{itemize}
+
+For \textbf{basic rules}:
+
+\begin{enumerate}
+    \item $N >= 3$ and $R >= 1$ and $i \in \{1,2,...,N\}$ and $j \in \{1,2,...,N\}$
+    \item $( \forall i,r, S_{i,r} \in \{Active, Crashed\}$
+    \item $S_{i,r}=Crashed \Longrightarrow \forall r'>r, S_{i,r'}=Crashed$
+    \item $( S_{i,r-1}=Active, S_{i,r}=Crashed ) \Longrightarrow ( M_{i,j,r} \in \{D_{i,r-1}, Lost\}, M_{i,i,r}=D_{i,r-1} )$
+    \item $( S_{i,r-1}=Active, S_{i,r}=Active ) \Longrightarrow M_{i,j,r}=D_{i,r-1}$
+    \item $S_{i,r-1}=Crashed \Longrightarrow ( M_{i,j,r}=Lost, D_{i,r} \in \{Lost, FinalDecision\} )$
+    \item $S_{i,0} = Active, D_{i,0} \in \{InitialDecision\}$
+    \item $( \exists i, r, D_{i,r} \in \{Lost, FinalDecision\} ) \Longrightarrow ( \forall r'>r, D_{i,r'} = D_{i,r} )$
+\end{enumerate}
+
+For \textbf{Atomic Commit}:
+
+\begin{enumerate}
+    \item $InitialDecision \in \{init\_commit, init\_abort\}, FinalDecision \in \{final\_commit, final\_abort\}$
+    \item $\forall i, D_{i, R} \in \{FinalDecision, Lost\}$
+    \item $\not\exists i,j, D_{i,R}=final\_commit \land D_{j,R}=final\_abort$
+    \item $( \exists i, D_{i,0}=init\_abort ) \Longrightarrow ( \not\exists i, D_{i,R}=final\_commit )$
+    \item $( \forall i, D_{i,0}=init\_commit ) \land ( \not\exists r, S_{i,r}=Crashed ) \Longrightarrow ( \forall i, D_{i,R}=final\_commit)$
+\end{enumerate}
+
+For \textbf{Consensus}:
+
+\begin{enumerate}
+    \item $InitialDecision \in \{init\_zero, init\_one\}, FinalDecision \in \{final\_zero, final\_one\}$
+    \item $\forall i, D_{i, R} \in \{FinalDecision, Lost\}$
+    \item $\not\exists i,j, D_{i,R}=final\_zero \land D_{j,R}=final\_one$
+    \item $( \not\exists i, D_{i,0}=init\_zero ) \Longrightarrow ( \not\exists i, D_{i,R}=final\_zero )$
+    \item $( \not\exists i, D_{i,0}=init\_one ) \Longrightarrow ( \not\exists i, D_{i,R}=final\_one )$
+\end{enumerate}
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{RL Insights}
+
+Reinforcement learning is a trial-and-error approach where an autonomous agent learns to make decisions by interacting with an environment to maximize cumulative rewards, and it is widely applied in different fields~\cite{alphago, atari, AI-protocol}. There are some commonly used algorithms such as Advantage Actor Critic (A2C)~\cite{A2C}, Deep Q Network (DQN)~\cite{DQN} and Monte Carlo tree search (MCTS)~\cite{MCTS}. RL is one potential way to let AI learn a distributed protocol without human intervention.
+
+\textbf{Evaluation Methodology}. Three algorithms are evaluated: A2C, DQN and degraded DQN which is Monte Carlo (MC). For all evaluation cases, we apply an optimization called permutation invariant to reduce the size of training dataset, so that we can speed up the training without compromising the accuracy. One key part of this optimization is using Set-Transformer~\cite{set-transformer} as the base model of our RL-guided neural network. Z3 is used as a Satisfiability Modulo Theories (SMT) solver to quickly verify the correctness of a generated protocol.
+
+\textbf{Evaluation Setup}. We set a limited time (500 epochs) for each training process. Exceeding the limit will be seen as a failure. We run each case 10 times and collect the result after each run. Our framework is implemented in Python with 3,897 LoC.
+
+\textbf{Evaluation Result}. As shown in Table ~\ref{tab:rl}, A2C and DQN cannot succeed in training a correct protocol for neither Atomic Commit nor Consensus, but degraded DQN can succeed in both cases. Because we apply Set-Transformer as our base model, we can generalize the trained model to a more-node-more-fault setting. The results show that it can only works for limited settings, which means the RL method has a generalization issue.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{l|l|l}
+                                             & \textbf{Atomic Commit}                                                                                                               & \textbf{Consensus}                                                                                                                   \\ \hline
+{A2C}                   & \begin{tabular}[c]{@{}l@{}}Train: \textcolor{red}{\ding{55}} 3N-1F\\ Success Rate: 0/10\\ Generalize: N/A\end{tabular}                               & \begin{tabular}[c]{@{}l@{}}Train: \textcolor{red}{\ding{55}} 3N-1F\\ Success Rate: 0/10\\ Generalize: N/A\end{tabular}                               \\ \hline
+{DQN}                   & \begin{tabular}[c]{@{}l@{}}Train: \textcolor{red}{\ding{55}} 3N-1F\\ Success Rate: 0/10\\ Generalize: N/A\end{tabular}                               & \begin{tabular}[c]{@{}l@{}}Train: \textcolor{red}{\ding{55}} 3N-1F\\ Success Rate: 0/10\\ Generalize: N/A\end{tabular}                               \\ \hline
+{\textbf{Degraded DQN}} & \textbf{\begin{tabular}[c]{@{}l@{}}Train: \textcolor{green}{\ding{52}} 3N-2F / 4N-3F\\ Success Rate: 10/10\\ Generalize: \textcolor{green}{\ding{52}} 5N-3F \textcolor{red}{\ding{55}} 5N-4F\end{tabular}} & \textbf{\begin{tabular}[c]{@{}l@{}}Train: \textcolor{green}{\ding{52}} 3N-2F / 4N-3F\\ Success Rate: 10/10\\ Generalize: \textcolor{green}{\ding{52}} 7N-5F \textcolor{red}{\ding{55}} 7N-6F\end{tabular}}
+\end{tabular}
+\caption{Evaluation results of RL algorithms. [X]N-[Y]F means a X-node-Y-fault setting.}
+\label{tab:rl}
+\end{table}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.6\linewidth]{fig/two_cases.pdf}
+    \caption{Two cases that impede the training.}
+    \label{fig:2case}
+\end{figure}
+
+\textbf{Discussion}. RL has some limitations when applying to design distributed protocols: (1) The verification overhead is high even optimized by permutation invariance, and it cannot scale up infinitely. (2) It learns the optimal mapping statistically, thus it could only learn partially and has generalization issues. (3) It is hard to explain its transition logic.
+
+Because RL learns the optimal transition statistically, two cases can impede the training. Figure~\ref{fig:2case} shows these two cases. In case 1, most initial states will reach final state 1, and only few will reach final state 2, which results in skewness. In this case, the model will only learn to transit to intermediate state 1 and finally go to final state 1. It can get 99\% accuracy but never reach 100\% accuracy, thus generate a unsafe protocol. We can fix this problem by resampling the failed samples, but it leads to another problem, which is case 2. Both initial state 1 and initial state 2 can go to intermediate state 1 at the beginning, and for initial state 1, it should reach the correct final state 1 to get the reward, so the model may learn that the next state of intermediate state 1 should be final state 1 in one iteration. However, for initial state 2, it should reach the correct final state 2 to get the reward, so the model may learn that the next state of intermediate state 1 should be final state 2 in another iteration. The contradiction leads to oscillation in training, and the model can never converge. That is why A2C and DQN failed to train a model even with the simplest setting, but degraded DQN (MC) succeeded.
+
+Although applying degraded DQN can successfully train a model for some settings, this RL method still learns statistically. As shown in figure~\ref{fig:loss}, the training loss oscillates because of resampling, indicating that it can only fix the error through statistics but not logic.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{fig/training_loss.pdf}
+    \caption{3N-1F}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{fig/training_loss_2.pdf}
+    \caption{4N-1F}
+  \end{subfigure}
+  \caption{Training Loss of Successful Cases}
+  \label{fig:loss}
+\end{figure}
+
+That manifestation can explain why RL fails to generalize. The parameters in the neural network are learned through iterations by trial-and-error. However, there are some patterns that can never be learned with one setting, e.g., intermediate state {\tt [110]} can never happen with a 3-node environment because it is impossible to have two nodes with different states when there is no node crashed. Besides, the weights of some neurons can be diluted when scaling up to a more-node setting, e.g., 7 nodes crash in a 8-node setting, then the "loss" state will dominate in the softmax.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Towards LLM}
+
+LLMs are powerful in causal inference and have been applied in many fields to solve unsolved problems, such as math~\cite{tao-math-x, tao-math-github, math}, formal model~\cite{sysmobench}, autonomous research~\cite{autoresearch} and consensus game GAN~\cite{consensusgame}.
+
+We aim at evaluating LLMs capability of designing distributed protocols and what might be the limitations when applying this method.
+
+\textbf{Evaluation Methodology}. Gemini 3.1 Pro is used to preliminary evaluate how a LLM perform when asking to design a protocol mentioned in Section~\ref{sec:protocol}. The question forms include (1) a natural-language description with provided interfaces, (2) pure math definitions. A Z3 verifier is used to verify the answers when interfaces are provided. All generated protocols will eventually checked manually.
+
+\textbf{Evaluation Setup}. If Z3 is used, the verifier will stop at the 5-node-4-fault setting and turn to manual check. The framework is implemented in Python with 577 LoC and the generated solutions have 2,136 LoC.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{l|l|cccc}
+\hline
+\textbf{Form}              & \textbf{Protocol} & \textbf{One-shot} & \textbf{Feedback}  & \textbf{Time} & \textbf{Reference} \\ \hline
+\multirow{2}{*}{Math}      & Consensus         & 3/3               & N/A                & $\sim$90 s    & FloodSet           \\
+                           & Atomic Commit     & 0/3               & 1-2 times          & $\sim$203 s   & AC                 \\ \hline
+\multirow{2}{*}{Interface} & Consensus         & 3/3               & N/A                & $\sim$46 s    & FloodSet           \\
+                           & Atomic Commit     & 1/3               & Z3 counter example & $\sim$260 s   & 2PC / FloodSet     \\ \hline
+\end{tabular}
+\caption{LLM Evaluation Results}
+\label{tab:llm}
+\end{table}
+
+\textbf{Evaluation Result}. Table~\ref{tab:llm} shows the evaluation results of a LLM agent, including two question forms and two protocols. The form of the question does not have a big impact on the quality of the answers. For a simple protocol like Consensus, the agent can give a correct solution in one shot fast. But for a slightly complex protocol like Atomic Commit, it can hardly give a correct solution in one shot and needs feedback to fix the issues, and it takes longer to respond for each interaction. For all cases, the agent mention some existing protocols or algorithms as the reference, which indicates that it searches and arranges its knowledge to solve a similar distributed protocol problem.
+
+It is worth mentioning that when the form is interface and Z3 verifier is used, all solutions that pass Z3 verification can also pass human inspection, meaning using Z3 as a verifier to filter failed cases is effective and efficient.
+
+\textbf{Discussion}. Although LLMs can generate correct solutions for two simple protocols based on its knowledge and effective feedback, and it does not have generalization issues, it still has some limitations. For more complex protocols other than those two simple ones, it may take too long or even fail to generate a correct protocol, and the context of the question and feedback could be a major issue. Besides, it requires high quality prompts and problem statements to avoid hallucination and misunderstanding. Finally, the proof of correctness for LLMs' answers is hard to construct, and for now it requires human's effort to complete this process.
+
+There are some potential future directions to work on: (1) Evaluate more complex or even non-existent distributed protocols to further understand LLMs' limit. (2) Let the agent generate formal proofs and do the formal verification which guarantees the correctness of the generated protocols. (3) Combine the methods of RL and LLM to build an efficient and autonomous feedback pipeline, enabling self-repair through multiple iterations of trial-and-error.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Conclusion}
+
+Reinforcement Learning is a trial-and-error method that finds statistically optimal mappings from states to actions, which can build the transition rules in a distributed protocol, but it has generalization issues and it is hard to explain the logic. Large Language Model is about pattern matching, which does search and combination of existing protocols. LLMs can work well in generalization but for complex protocols it takes longer and even fails. Context and proof of correctness are two major issues that needs to be considered. Besides, high quality prompts and useful feedback are also important when interacting with LLMs. Overall, we study the capability and limitations of RL and LLM of designing distributed protocols.
+
+\printbibliography
+
+\end{document}
