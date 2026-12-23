@@ -68,11 +68,10 @@ class DeepQNetwork(nn.Module):
         """
         if random.random() < self.eps_cfg["current"]: # Explore
             action = torch.randint(0, self.n_actions, (state.shape[0],), device=state.device)
-        q_values = self.q_net(self.input_encoder(state)) # (B, n_actions)
-        action = torch.argmax(q_values, dim=-1)
+        else: # Exploit
+            action = self.get_greedy_action(state)
         if self.constraint is not None:
             action = self.constraint(action, state)
-        # q_value = q_values.gather(1, action.unsqueeze(-1)).squeeze(-1)
         return action, None # (B,), (B,)
 
     def get_greedy_action(self, state: torch.Tensor) -> torch.Tensor:

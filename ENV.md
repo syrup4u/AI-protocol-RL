@@ -48,7 +48,9 @@ To test:
 
 To initialize a new workflow:
 
-`python main.py init --workdir results/temp/ac_p3_r3`
+`python main.py init -P atomic_commit --workdir results/temp/ac_p3_r3`
+
+- `-P`: the protocol written to the new `config.yaml` (default: `primary_backup`).
 
 To train a model:
 

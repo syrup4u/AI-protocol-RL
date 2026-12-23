@@ -21,7 +21,7 @@
 | `groundtruth/` | Human protocols (used with `-gt`). |
 | `benchmark.py` | Repeated-training benchmarks (options 1–4, see `ENV.md`); `lib/draw.py` plots. |
 | `lib/set_transformer` | git submodule (juho-lee/set_transformer) — `from lib.set_transformer.modules import ISAB, PMA, SAB`. |
-| `tests/` | pytest: generator + policy constraint. |
+| `tests/` | pytest: generator + policy constraint + DQN exploration. |
 | `results/` | Saved runs: `ac_p3_r3`, `pb_p3_r3` (final.tex models), `benchmark/` plots, `old_logs_models/` (main.tex-era). Naming in `results/README.md`. |
 
 ## Training loop (process/general.py::train)
@@ -40,6 +40,5 @@ Every node shares one policy; inbox is the full N-vector with `Lost` for missing
 ## Gotchas
 - Model sizes depend on the protocol's state count and `rounds` (round embedding); loading a checkpoint needs a matching config. With `encode_round_number: true` the model cannot be evaluated on more rounds than trained (embedding size) — the saved generalization models use `false`.
 - `model.pth` in workdir is auto-loaded by `train` (continues training). Delete it to start fresh.
-- `model/dqn.py::get_action`: the epsilon-random action is overwritten by argmax (missing `else`, present since the first DQN commit `d0379a6`; no sign it was intentional). Exploration is effectively off; only `force_same_action` applies. All DQN results in the reports (both bootstrapped DQN 0/10 and MC-DQN 10/10) were produced with this code. Implicit exploration came from Q-init ≈ 0 vs. bad reward -4 (failed actions drop below untried ones) plus resampling of failed inputs. If fixed, `eps_start = eps_end = 0` reproduces the old behavior. Consequence: the 20 `episode_repetition` rollouts per input are identical (no update between them).
-- `requirements.txt` lacks `z3-solver` and `pytest`; install them manually.
+- `model/dqn.py::get_action`: until 2026-12 the epsilon-random action was overwritten by argmax (missing `else`, since `d0379a6`), so exploration was off. All DQN results in the reports (both bootstrapped DQN 0/10 and MC-DQN 10/10) were produced that way; the defaults are now `eps_start = eps_end = 0`, which keeps that behavior (the saved `results/*/config.yaml` still say 1.0→0.2, so set both to 0 when retraining from those). Without epsilon, exploration came only from Q-init ≈ 0 vs. bad reward -4 plus resampling of failed inputs, and the 20 `episode_repetition` rollouts per input were identical. Effect of the fix: `docs/rl_findings.md`.
 - Exhaustive eval (no `--z3`) explodes beyond ~5N-5R unless `--invariance 3`.
