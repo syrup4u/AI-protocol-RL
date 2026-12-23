@@ -26,10 +26,10 @@ The results above had exploration off by accident (see `docs/code_map.md` gotcha
 | | AC | pb |
 |---|---|---|
 | Before fix (no exploration) | 1/8, 25 | 7/8, 8.5 |
-| Fixed, eps 1.0→0.2 (default) | 0/8, 25 | 6/8, 17 |
+| Fixed, eps 1.0→0.2 (old default) | 0/8, 25 | 6/8, 17 |
 | Fixed, eps 1.0→0.0 | 1/8, 25 | 7/8, 13 |
 
-No sign that exploration helps. The default schedule looks slower on pb; AC is inconclusive at 25 epochs.
+No sign that exploration helps. The 1.0→0.2 schedule looks slower on pb, so both eps defaults are now 0; AC is inconclusive at 25 epochs.
 Plausible cause (untested): the MC target is the final reward, so later random actions add noise to the targets of earlier ones.
 
 ## Limitations noted

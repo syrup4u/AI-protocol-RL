@@ -21,5 +21,6 @@ constraints, algorithms beyond MC-DQN.
 Why ST+MC-DQN generalizes in nodes but breaks at higher fault counts; unseen inbox patterns vs. attention dilution by `Lost`.
 
 ## 5. DQN exploration schedule
-The epsilon-greedy bug in `model/dqn.py::get_action` is fixed, but the default schedule (1.0→0.2) looks slower than no exploration
-on pb 3N-3R (see `docs/rl_findings.md`). Open: change the default `eps_end`, or explore per node/per rollout instead of per round?
+The epsilon-greedy bug in `model/dqn.py::get_action` is fixed, but the old schedule (1.0→0.2) looks slower than no exploration
+on pb 3N-3R (see `docs/rl_findings.md`), so exploration is off by default (`eps_start = eps_end = 0`).
+Open: does any schedule help, e.g. exploring per node/per rollout instead of per round, or on AC with more epochs?
