@@ -20,6 +20,18 @@ Early report (main.tex): ST+DQN generalized for sm 3-1→4-1,5-1 and ac 3-2→4-
 - Generalization failure: some intermediate inboxes never occur at small N (e.g. `[110]` impossible with 3 nodes and no crash);
   `Lost` tokens dominate attention when many nodes crash at large N.
 
+## Effect of fixing epsilon-greedy (2026-12)
+The results above had exploration off by accident (see `docs/code_map.md` gotchas). MC-DQN + ST, 3N-3R, L3, `encode_round_number: false`,
+8 seeds, only 25 epochs (the reports used 500), successes / median epochs with failures counted as 25:
+| | AC | pb |
+|---|---|---|
+| Before fix (no exploration) | 1/8, 25 | 7/8, 8.5 |
+| Fixed, eps 1.0→0.2 (default) | 0/8, 25 | 6/8, 17 |
+| Fixed, eps 1.0→0.0 | 1/8, 25 | 7/8, 13 |
+
+No sign that exploration helps. The default schedule looks slower on pb; AC is inconclusive at 25 epochs.
+Plausible cause (untested): the MC target is the final reward, so later random actions add noise to the targets of earlier ones.
+
 ## Limitations noted
 Verification cost scales badly even with invariance; learned policies are hard to explain; generalization is limited.
 

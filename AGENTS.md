@@ -20,13 +20,13 @@ with zero human knowledge, studying **permutation invariance** (smaller datasets
 ```bash
 git submodule update --init --recursive      # lib/set_transformer (required by model/base.py)
 python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt z3-solver pytest
+pip install -r requirements.txt
 ```
 
 ## Running (always from repo root)
 ```bash
 python -m pytest -s
-python main.py init  --workdir results/temp/X          # writes config.yaml; edit protocol/model/algorithm there
+python main.py init -P atomic_commit --workdir results/temp/X   # writes config.yaml; edit model/algorithm there
 python -u main.py train    -p 3 -r 3 --workdir results/temp/X
 python main.py evaluate -p 5 -r 4 --z3 --workdir results/temp/X   # fast; or --invariance 3 for exhaustive
 python main.py evaluate -p 4 -r 2 -gt --workdir results/temp/X    # human ground truth

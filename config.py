@@ -100,8 +100,8 @@ Create Config
 ===========================
 """
 
-def create_default_config(fp):
-    config = OmegaConf.structured(Config)
+def create_default_config(fp, protocol: str = Config.protocol):
+    config = OmegaConf.structured(Config(protocol=protocol))
     OmegaConf.save(config, fp)
 
 def load_config(fp):
