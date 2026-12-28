@@ -15,7 +15,7 @@ constraints, algorithms beyond MC-DQN.
 ## 4. Generalization to more faults
 Mostly the same cause as §1: with duplicates removed, the saved models pass every tested fault count up to 10 nodes.
 
-## 5. Known code issues
-- DQN exploration bug (`model/dqn.py::get_action`, random action overwritten).
-- `requirements.txt` missing `z3-solver`, `pytest`.
-- `default_config.yaml` protocol is `primary_backup`; change per run.
+## 5. DQN exploration schedule
+The epsilon-greedy bug in `model/dqn.py::get_action` is fixed, but the old schedule (1.0→0.2) looks slower than no exploration
+on pb 3N-3R (see `docs/rl_findings.md`), so exploration is off by default (`eps_start = eps_end = 0`).
+Open: does any schedule help, e.g. exploring per node/per rollout instead of per round, or on AC with more epochs?
