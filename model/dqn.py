@@ -128,12 +128,12 @@ class DeepQNetwork(nn.Module):
 
     def update_hyper(self, episodes: int):
         self.episode += episodes
-        # Update epsilon
-        if self.episode <= self.eps_cfg["decay"]:
-            self.eps_cfg["current"] = max(
-                self.eps_cfg["end"],
-                self.eps_cfg["start"] - (self.eps_cfg["start"] - self.eps_cfg["end"]) * (self.episode / self.eps_cfg["decay"])
-            )
+        # Update epsilon: linear from start to end, then stays at end
+        if self.episode < self.eps_cfg["decay"]:
+            progress = self.episode / self.eps_cfg["decay"]
+            self.eps_cfg["current"] = self.eps_cfg["start"] - (self.eps_cfg["start"] - self.eps_cfg["end"]) * progress
+        else:
+            self.eps_cfg["current"] = self.eps_cfg["end"]
 
     def save_model(self, path: str):
         torch.save(self.q_net.state_dict(), path)
@@ -142,6 +142,9 @@ class DeepQNetwork(nn.Module):
         checkpoint = torch.load(path)
         self.q_net.load_state_dict(checkpoint)
         self.target_net.load_state_dict(checkpoint)
+        # The checkpoint has no exploration progress: treat the decay as finished instead of restarting it
+        self.episode = self.eps_cfg["decay"]
+        self.eps_cfg["current"] = self.eps_cfg["end"]
 
 def build_mlp_model(
         cfg: config.Config,

@@ -39,3 +39,34 @@ def test_get_action_greedy_without_exploration(name):
     greedy = model.get_greedy_action(STATES)
     for _ in range(20):
         assert torch.equal(model.get_action(STATES)[0], greedy)
+
+def _build_decay_model(start: float, end: float, decay: int) -> dqn.DeepQNetwork:
+    cfg = OmegaConf.structured(config.Config)
+    cfg.algorithm.dqn.eps_start = start
+    cfg.algorithm.dqn.eps_end = end
+    cfg.algorithm.dqn.eps_decay = decay
+    return dqn.build_mlp_model(cfg, input_size=4, output_size=N_ACTIONS)
+
+@pytest.mark.parametrize("decay", [0, 10, 50, 100])
+def test_epsilon_reaches_end(decay):
+    """ epsilon ends at eps_end even if the episode step jumps over eps_decay """
+    model = _build_decay_model(1.0, 0.2, decay)
+    for _ in range(10):
+        model.update_hyper(20)
+    assert model.eps_cfg["current"] == 0.2
+
+def test_epsilon_decays_linearly():
+    model = _build_decay_model(1.0, 0.2, 100)
+    model.update_hyper(20)
+    assert model.eps_cfg["current"] == pytest.approx(0.84)
+    model.update_hyper(30)
+    assert model.eps_cfg["current"] == pytest.approx(0.6)
+
+def test_load_model_does_not_restart_exploration(tmp_path):
+    path = str(tmp_path / "model.pth")
+    _build_decay_model(1.0, 0.2, 10000).save_model(path)
+    model = _build_decay_model(1.0, 0.2, 10000)
+    model.load_model(path)
+    assert model.eps_cfg["current"] == 0.2
+    model.update_hyper(20)
+    assert model.eps_cfg["current"] == 0.2
