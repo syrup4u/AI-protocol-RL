@@ -9,6 +9,7 @@
 | `common.py` | `PROTOCOL_TABLE`, `initialize_input_generator`, `initialize_model` (model input/output sizes). |
 | `process/general.py` | Core loop: `train`, `_train_one_case` (rollout), `_evaluate_model` (exhaustive check), `evaluate`. |
 | `process/two_layer.py`, `generalize.py`, `model/decision_maker.py`, `simulator/subset.py` | Experimental 2-layer generalization (L1 per-subset model + L2 aggregator). |
+| `experiments/generalization/` | Standalone scripts behind `docs/generalization.md`; not used by the framework. |
 | `process/model_test.py` | Helper to query a trained policy on hand-written inputs. |
 | `simulator/generator.py` | Enumerates inputs: initial states × crash patterns × message-delivery patterns; invariance filters (`generate_filtered_inputs`). |
 | `simulator/state_machine.py` | `StateMachine` = history recorder (no logic); `StateMachineManager.apply_mask` builds a node's inbox. |

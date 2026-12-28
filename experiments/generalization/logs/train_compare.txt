@@ -1,0 +1,60 @@
+RES max atomic_commit 3N3R 1 trained True epochs 15 98s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max atomic_commit 3N3R 2 TIMEOUT
+RES max atomic_commit 3N3R 3 trained True epochs 39 254s checker3N True F2: ------- allR: -------
+RES max atomic_commit 3N3R 4 TIMEOUT
+RES max atomic_commit 3N3R 5 trained True epochs 46 360s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max atomic_commit 3N4R 1 TIMEOUT
+RES max atomic_commit 3N4R 2 TIMEOUT
+RES max atomic_commit 3N4R 3 TIMEOUT
+RES max atomic_commit 3N4R 4 trained True epochs 20 159s checker3N False F2: ------- allR: -------
+RES max atomic_commit 3N4R 5 TIMEOUT
+RES max primary_backup 3N3R 1 trained True epochs 19 178s checker3N True F2: YYYYYYY allR: -------
+RES max primary_backup 3N3R 2 trained True epochs 2 19s checker3N True F2: YYYYYYY allR: -------
+RES max primary_backup 3N3R 3 trained True epochs 19 182s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max primary_backup 3N3R 4 trained True epochs 14 120s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max primary_backup 3N3R 5 trained True epochs 10 69s checker3N True F2: YYYYYYY allR: -------
+RES max primary_backup 3N4R 1 trained True epochs 18 147s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max primary_backup 3N4R 2 trained True epochs 8 53s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max primary_backup 3N4R 3 trained True epochs 51 405s checker3N False F2: ------- allR: -------
+RES max primary_backup 3N4R 4 trained True epochs 41 280s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES max primary_backup 3N4R 5 trained True epochs 13 103s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES mean atomic_commit 3N3R 1 trained True epochs 47 379s checker3N True F2: Y------ allR: -------
+RES mean atomic_commit 3N3R 2 TIMEOUT
+RES mean atomic_commit 3N3R 3 trained True epochs 61 415s checker3N True F2: Y------ allR: Y------
+RES mean atomic_commit 3N3R 4 TIMEOUT
+RES mean atomic_commit 3N3R 5 TIMEOUT
+RES mean atomic_commit 3N4R 1 trained True epochs 26 185s checker3N True F2: ------- allR: -------
+RES mean atomic_commit 3N4R 2 TIMEOUT
+RES mean atomic_commit 3N4R 3 TIMEOUT
+RES mean atomic_commit 3N4R 4 TIMEOUT
+RES mean atomic_commit 3N4R 5 TIMEOUT
+RES mean primary_backup 3N3R 1 trained True epochs 14 95s checker3N True F2: YY----- allR: -------
+RES mean primary_backup 3N3R 2 trained True epochs 5 34s checker3N True F2: YY----- allR: -------
+RES mean primary_backup 3N3R 3 trained True epochs 16 139s checker3N True F2: YYYYYYY allR: YYYYYYY
+RES mean primary_backup 3N3R 4 trained True epochs 11 79s checker3N True F2: YYYY--- allR: YYY----
+RES mean primary_backup 3N3R 5 TIMEOUT
+RES mean primary_backup 3N4R 1 TIMEOUT
+RES mean primary_backup 3N4R 2 TIMEOUT
+RES mean primary_backup 3N4R 3 trained True epochs 21 171s checker3N True F2: YY----- allR: -------
+RES mean primary_backup 3N4R 4 TIMEOUT
+RES mean primary_backup 3N4R 5 trained True epochs 41 308s checker3N True F2: ------- allR: -------
+RES st atomic_commit 3N3R 1 TIMEOUT
+RES st atomic_commit 3N3R 2 TIMEOUT
+RES st atomic_commit 3N3R 3 TIMEOUT
+RES st atomic_commit 3N3R 4 TIMEOUT
+RES st atomic_commit 3N3R 5 TIMEOUT
+RES st atomic_commit 3N4R 1 TIMEOUT
+RES st atomic_commit 3N4R 2 TIMEOUT
+RES st atomic_commit 3N4R 3 TIMEOUT
+RES st atomic_commit 3N4R 4 TIMEOUT
+RES st atomic_commit 3N4R 5 TIMEOUT
+RES st primary_backup 3N3R 1 TIMEOUT
+RES st primary_backup 3N3R 2 trained True epochs 7 189s checker3N True F2: YYYYYYY allR: YYY----
+RES st primary_backup 3N3R 3 trained True epochs 10 254s checker3N True F2: ------- allR: -------
+RES st primary_backup 3N3R 4 TIMEOUT
+RES st primary_backup 3N3R 5 trained True epochs 15 381s checker3N True F2: YYYY--Y allR: YYYY---
+RES st primary_backup 3N4R 1 trained True epochs 4 159s checker3N True F2: Y------ allR: Y------
+RES st primary_backup 3N4R 2 TIMEOUT
+RES st primary_backup 3N4R 3 trained True epochs 4 162s checker3N True F2: YYYY--- allR: YYY----
+RES st primary_backup 3N4R 4 trained True epochs 10 257s checker3N True F2: YY----- allR: YY-----
+RES st primary_backup 3N4R 5 trained True epochs 8 241s checker3N True F2: YYYYYYY allR: YYYYYYY
