@@ -116,7 +116,8 @@ So with duplicate-blind input, zero failures on **3N and 4N with 3 and 4 rounds*
 in the table, whichever solution RL finds.
 
 **First training comparison.** Repo training code on a single setting, 5 seeds each, 7 minutes per run on one CPU core.
-It does not yet use the combined training set above.
+It does not yet use the combined training set above. Exploration is off, as in all reported DQN results (see `docs/code_map.md`), so one rollout per
+input stands in for the 20 identical ones.
 
 | Model | Protocol, trained on | Reached zero failures | Pass 3 rounds, N=4..10 | Pass all, N=4..10, R=3..N |
 |---|---|---|---|---|

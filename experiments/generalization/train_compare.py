@@ -12,6 +12,8 @@ random.seed(seed); torch.manual_seed(seed); torch.cuda.is_available()
 if kind == "max": MLP.encode_sequence = lambda self, x: Fn.one_hot(x.long(), num_classes=self.input_size).float().amax(dim=1)
 cfg = OmegaConf.structured(config.Config); cfg.protocol = proto; cfg.model.name = "set_transformer" if kind == "st" else "mlp_op"; cfg.model.encode_round_number = False; cfg.train.epochs = ep
 import model.dqn as dqn
+# Without exploration the repeated rollouts of one input are identical, so run one and copy it 20 times (much faster).
+cfg.algorithm.dqn.eps_start = cfg.algorithm.dqn.eps_end = 0.0
 cfg.train.episode_repetition = 1; _tm = dqn.train_model; T0 = time.time()
 class Stop(Exception): pass
 def tm(c, m, trajectories, rewards, others):
@@ -20,7 +22,7 @@ def tm(c, m, trajectories, rewards, others):
     trajectories.clear()
 dqn.train_model = tm
 OUT = "results/temp/generalization"; os.makedirs(OUT, exist_ok=True); path = f"{OUT}/{kind}_{proto}_{RR}_{seed}.pth"
-if os.path.exists(path): os.remove(path)
+if os.path.exists(path): sys.exit(f"{path} already exists; move it away first (training would resume from it)")
 t = time.time()
 try: ok, e = general.train(cfg, RR, 3, {"model_path": path})
 except Stop: print("RES", kind, proto, f"3N{RR}R", seed, "TIMEOUT", flush=True); sys.exit()

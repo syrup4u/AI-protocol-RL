@@ -45,4 +45,4 @@ seq 0 35 | xargs -P 36 -I{} results/temp/enum ac 3 {} 36 | grep SUM     # layer-
 `logs/train_compare.txt` holds the 60 runs of the section 3 table (`max|mean|st`, both protocols, 3 and 4 rounds, seeds 1 to 5, 100 epochs,
 420 s, up to 26 in parallel). `F2` = 3 rounds at N=4..10; `allR` = every R=3..N at N=4..10; `Y` = pass.
 The cap is wall-clock time, so a different machine can time out on different runs.
-Models are written to `results/temp/generalization/`, which is gitignored.
+Models are written to `results/temp/generalization/`, which is gitignored. The script stops if the model file already exists.
