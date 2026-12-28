@@ -19,6 +19,7 @@ def parse_args():
     parent_parser.add_argument("--log_level", type=str, default="info", help="logging level", choices=["debug", "info", "warning", "error", "critical"])
 
     parser_init = subparsers.add_parser("init", help="initialize working dir and config (must do)", parents=[parent_parser])
+    parser_init.add_argument("--protocol", "-P", type=str, default=None, help="protocol written to the new config", choices=config.SUPPORT_PROTOCOLS)
     parser_init.set_defaults(func=initialize)
 
     parent_parser.add_argument("--players", "-p", type=int, required=True, help="number of players")
@@ -46,10 +47,12 @@ def initialize(args):
     os.makedirs(args.workdir, exist_ok=True)
     config_fp = os.path.join(args.workdir, config.CONFIG_PATH)
     if not os.path.exists(config_fp):
-        config.create_default_config(config_fp)
+        config.create_default_config(config_fp, args.protocol or config.Config.protocol)
         logger.info(f"Created default config at {config_fp}.")
     else:
         logger.info(f"Config file already exists at {config_fp}.")
+        if args.protocol:
+            logger.warning(f"--protocol {args.protocol} ignored, edit the existing config instead.")
 
 # TODO: multiprocessing and sampling for evaluation
 def evaluate(args):

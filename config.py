@@ -67,8 +67,8 @@ class DQNConfig:
     buffer_size: int = 10000
     batch_size: int = 64
     target_update_freq: int = 200
-    eps_start: float = 1.0
-    eps_end: float = 0.2
+    eps_start: float = 0.0 # exploration is off by default, see docs/rl_findings.md
+    eps_end: float = 0.0
     eps_decay: int = 10000
 
 @dataclass
@@ -100,8 +100,8 @@ Create Config
 ===========================
 """
 
-def create_default_config(fp):
-    config = OmegaConf.structured(Config)
+def create_default_config(fp, protocol: str = Config.protocol):
+    config = OmegaConf.structured(Config(protocol=protocol))
     OmegaConf.save(config, fp)
 
 def load_config(fp):
