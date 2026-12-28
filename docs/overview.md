@@ -14,7 +14,7 @@ convergence, and (2) **generalize** a model trained on few nodes to more nodes/f
 ## Research questions (main.tex)
 1. How to define the input? Node input = own state + received messages; treat it as a **set** (multiset), not a sequence.
 2. Can invariance accelerate convergence? → **Yes** (fewer epochs, higher success rate; see `results/benchmark/*.png`).
-3. Can a small-N model generalize to larger N? → **Partially.** Only Set Transformer + DQN generalized; MLP / MLP-op / ST+PPO did not.
+3. Can a small-N model generalize to larger N? → **Partially.** Only Set Transformer + DQN generalized, and not at every smaller setting; MLP / MLP-op / ST+PPO did not. See `docs/generalization.md`.
 
 ## Headline results
 - Invariance level 3 shrinks datasets massively (ac 6N-3R: 4,460,608 → 31,868) without losing correctness for
@@ -27,7 +27,7 @@ convergence, and (2) **generalize** a model trained on few nodes to more nodes/f
 ## Status
 - DONE (this repo): RL training framework, invariance-based input reduction, Z3 verifier, benchmarks.
 - MOVED: LLM part (Gemini designing protocols, Z3 feedback) lives in another repo (commit `ebfbf30`).
-- NOT DONE: 2-layer generalization (`generalize.py`) — experimental and currently broken; see `docs/open_questions.md`.
+- CLOSED: generalization of RL policies to more nodes. Conclusion and evidence: `docs/generalization.md`. The 2-layer code (`generalize.py`) is broken and its design was rejected.
 
 ## Terminology map (reports ↔ code)
 | Report | Code |

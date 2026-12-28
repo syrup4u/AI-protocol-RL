@@ -12,7 +12,8 @@ with zero human knowledge, studying **permutation invariance** (smaller datasets
 | Which file does what, training loop, gotchas | `docs/code_map.md` |
 | Invariance levels, dataset sizes, invariant models | `docs/invariance.md` |
 | RL algorithm results, why RL fails, future ideas | `docs/rl_findings.md` |
-| Unfinished work (2-layer generalization etc.), known bugs | `docs/open_questions.md` |
+| Why models fail on more nodes, the proposed fix, test plan | `docs/generalization.md` |
+| Unfinished work, known bugs | `docs/open_questions.md` |
 | Original write-ups (source of truth for claims) | `docs/project_report/main.tex` (early), `final.tex` (later), `math/math.tex` |
 | Run commands, benchmark options | `ENV.md`, `run.sh` |
 
