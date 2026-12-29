@@ -229,6 +229,8 @@ passing setting. Do not use results at node counts outside the training set to p
 `process/general.py`; an exact checker for larger N. For a permutation-invariant policy, the global state is just the number
 of live nodes holding each value, so N=10 is checked in well under a second, without enumerating patterns.
 A prototype agreed with the repo simulator on 360 of 360 randomly altered policies (N=3 and 4, up to 4 rounds).
+On the saved models it also agrees with the repo verifiers on 10 larger cells: AC 4N-4R, 5N-5R, 6N-5R, 7N-5R (Z3);
+PB 4N-4R, 5N-4R, 5N-3R (enumeration), 6N-6R, 7N-6R, 7N-7R (Z3). Z3 did not finish PB 8N-7R in 25 min.
 
 ## 6. Notes for a paper
 

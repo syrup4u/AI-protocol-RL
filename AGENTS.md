@@ -14,7 +14,8 @@ with zero human knowledge, studying **permutation invariance** (smaller datasets
 | RL algorithm results, why RL fails, future ideas | `docs/rl_findings.md` |
 | Why models fail on more nodes, the proposed fix, test plan | `docs/generalization.md` |
 | Unfinished work, known bugs | `docs/open_questions.md` |
-| Original write-ups (source of truth for claims) | `docs/project_report/main.tex` (early), `final.tex` (later), `math/math.tex` |
+| Final paper (current claims: RL only, generalization grid, counting-problem proofs) | `docs/project_report/paper.tex` |
+| Earlier write-ups (superseded; `final.tex` includes the LLM part and outdated generalization limits) | `docs/project_report/main.tex`, `final.tex`, `math/math.tex` |
 | Run commands, benchmark options | `ENV.md`, `run.sh` |
 
 ## Setup
@@ -36,7 +37,7 @@ python main.py evaluate -p 4 -r 2 -gt --workdir results/temp/X    # human ground
 Training resumes from `<workdir>/model.pth` if present. Scratch runs go in `results/temp/` (gitignored).
 
 ## Reports
-`docs/project_report/build.sh` builds `main.pdf` and `final.pdf` (falls back to bibtex if biblatex/biber are missing).
+`docs/project_report/build.sh` builds `main.pdf`, `final.pdf` and `paper.pdf` (falls back to bibtex if biblatex/biber are missing).
 PDFs and LaTeX intermediates are gitignored.
 
 ## Conventions

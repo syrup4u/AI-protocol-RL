@@ -9,6 +9,7 @@ convergence, and (2) **generalize** a model trained on few nodes to more nodes/f
 |---|---|
 | `docs/project_report/main.tex` (early report) | Research questions, invariance + generalization ideas, Deep Sets / Set Transformer, 2-layer generalization design, first experiments on SimpleMajority (sm) and AtomicCommit (ac). |
 | `docs/project_report/final.tex` (later report, "A Study of AI's Capability of Designing Distributed Protocols") | Formal protocol model (AC + Consensus), RL results (A2C / DQN / degraded DQN = Monte Carlo), why RL fails, LLM part. |
+| `docs/project_report/paper.tex` (final paper, "Invariance and Generalization in Learning Distributed Protocols with RL") | final.tex without the LLM part, plus the N x R generalization grid, the counting-problem analysis (proportions, dilution theorem, unidentified thresholds) and remedies. Numbers come from `docs/generalization.md` and `experiments/generalization/`. |
 | `README.md`, `TODO.md`, `ENV.md` | Motivation, todo list, how to run. |
 
 ## Research questions (main.tex)

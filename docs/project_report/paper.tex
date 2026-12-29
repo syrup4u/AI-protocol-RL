@@ -1,0 +1,700 @@
+\documentclass{article}
+\usepackage{csquotes}
+\usepackage[english]{babel}
+\usepackage[letterpaper,top=2cm,bottom=2cm,left=3cm,right=3cm,marginparwidth=1.75cm]{geometry}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{pifont}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+
+\usepackage{enumitem}
+\setlist[enumerate]{itemsep=0pt, parsep=0pt, topsep=2pt}
+\setlist[itemize]{itemsep=0pt, parsep=0pt, topsep=2pt}
+
+\usepackage[backend=biber, sorting=none]{biblatex}
+\addbibresource{ref.bib}
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+
+\newcommand{\cmark}{\textcolor{green!50!black}{\ding{51}}}
+\newcommand{\xmark}{\textcolor{red}{\ding{55}}}
+\newcommand{\tok}[1]{{\tt #1}}
+
+\title{Invariance and Generalization in Learning \\ Distributed Protocols with Reinforcement Learning}
+\author{Jintong Liu}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Can a reinforcement learning (RL) agent learn a correct distributed protocol from scratch, and can a protocol learned on a small cluster be used on a larger one?
+We study this question on synchronous, crash-fault Atomic Commit and Consensus.
+We exploit the permutation invariance of broadcast protocols twice: in the policy network (Deep Sets and Set Transformer) and in the training set, which shrinks by up to two orders of magnitude without losing correctness.
+Invariance speeds up training, and with a Monte Carlo variant of DQN the agent learns correct protocols for 3 and 4 nodes.
+The learned protocols, however, generalize only in an irregular way: a model trained on 3 nodes can be correct for 7 nodes and incorrect for 5.
+We explain why.
+Permutation-invariant networks see the \emph{proportions} of the values in a node's inbox, not their counts; a single message, and the round flag, fade as the cluster grows.
+We prove that such a policy cannot implement an \enquote{any message $X$} rule for all cluster sizes, and that small clusters do not determine the threshold of a quorum rule.
+Making the input blind to duplicates fixes the saved models exactly up to 12 nodes, but the fix does not cover counting rules, and invariance itself breaks down for Byzantine protocols.
+We conclude that invariance helps training and generalization to some extent, but does not solve generalization.
+\end{abstract}
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Introduction}
+
+Distributed protocols~\cite{paxos, raft, pbft, algorand, hotstuff} define the rules by which independent nodes communicate and agree, so that the system tolerates nodes that crash at arbitrary times.
+Designing a practical protocol and proving it correct is hard and has often taken years of effort.
+At the same time, AI techniques~\cite{transformer, alphago, gpt3} have solved problems that were thought to need human insight.
+This raises a question: can AI design a correct distributed protocol?
+
+Hui et al.~\cite{AI-protocol} showed that an RL agent can learn simple protocols with zero human knowledge.
+Two obstacles remain.
+First, training is slow: the agent must be correct on \emph{every} combination of initial states, crash times and lost messages, and the number of combinations grows exponentially with the number of nodes $N$ and rounds $R$.
+Second, a policy trained for one cluster size has no guarantee for another, while real deployments need protocols for any $N$.
+
+This work studies both obstacles through one property of broadcast protocols: \emph{permutation invariance}.
+A node's decision depends on the values it receives, not on who sent them.
+Our contributions are:
+\begin{itemize}
+    \item An RL framework that uses invariance in the policy (Deep Sets~\cite{deepset}, Set Transformer~\cite{set-transformer}) and in the training set, which shrinks by up to $140\times$ (Section~\ref{sec:framework}).
+    \item Training results: invariance speeds up convergence, and Monte Carlo DQN succeeds where A2C and DQN do not (Section~\ref{sec:training}).
+    \item An exact evaluation of generalization over a grid of $N$ and $R$, which shows that the learned protocols generalize irregularly (Section~\ref{sec:generalization}).
+    \item An analysis of the cause, with proofs and examples taken from the trained models (Section~\ref{sec:why}), and an evaluation of remedies and their limits (Section~\ref{sec:remedies}).
+\end{itemize}
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Protocol Model}
+\label{sec:protocol}
+
+We evaluate two protocols: synchronous Atomic Commit (AC) and synchronous Consensus.
+
+\subsection{Problem Statement}
+
+Protocols run as state machines on a cluster under these \textbf{basic rules}:
+\begin{enumerate}
+    \item There are at least three nodes, and the protocol runs for a fixed number of rounds $R$.
+    \item In each round, every live node broadcasts its state. A node that crashes in a round may deliver its message to any subset of the other nodes. Crashed nodes never recover. At most $F = R-1$ nodes crash.
+    \item A node that crashes in the last round still makes its final transition.
+    \item All nodes start with an initial state.
+    \item Messages are never modified; a missing message is seen as {\tt Lost}.
+    \item Only the final states of live nodes are checked.
+\end{enumerate}
+
+\textbf{Atomic Commit requirements}:
+\begin{enumerate}
+    \item Initial states {\tt LocalAbort}, {\tt LocalCommit}; final states {\tt Abort}, {\tt Commit}.
+    \item All live nodes reach a final state, and only in the last round.
+    \item {\tt Abort} and {\tt Commit} never coexist.
+    \item If any node starts with {\tt LocalAbort}, no node commits.
+    \item If all nodes start with {\tt LocalCommit} and no node crashes, all nodes commit.
+\end{enumerate}
+
+\textbf{Consensus requirements}:
+\begin{enumerate}
+    \item Initial states {\tt LocalZero}, {\tt LocalOne}; final states {\tt Zero}, {\tt One}.
+    \item All live nodes reach a final state, and only in the last round.
+    \item {\tt Zero} and {\tt One} never coexist.
+    \item A final value must be some node's initial value.
+\end{enumerate}
+
+Between the first and the last round, a node outputs one of two intermediate states, {\tt DoNothing\_Zero} and {\tt DoNothing\_One} (\tok{DN0}, \tok{DN1}).
+Their meaning is not fixed: the learner decides what they encode.
+
+\subsection{Formal Definition}
+
+\textbf{Symbols.}
+$N$ is the number of nodes and $R$ the number of rounds.
+$S_{i,r}$ is the status of node $i$ after round $r$, $D_{i,r}$ its decision after round $r$ ($D_{i,0}$ is its initial decision), and $M_{i,j,r}$ the message from node $i$ to node $j$ in round $r$.
+
+\textbf{Basic rules.}
+\begin{enumerate}
+    \item $N \ge 3$, $R \ge 1$, $i, j \in \{1,\dots,N\}$
+    \item $\forall i,r,\ S_{i,r} \in \{Active, Crashed\}$
+    \item $S_{i,r}=Crashed \Longrightarrow \forall r'>r,\ S_{i,r'}=Crashed$
+    \item $( S_{i,r-1}=Active, S_{i,r}=Crashed ) \Longrightarrow ( M_{i,j,r} \in \{D_{i,r-1}, Lost\}, M_{i,i,r}=D_{i,r-1} )$
+    \item $( S_{i,r-1}=Active, S_{i,r}=Active ) \Longrightarrow M_{i,j,r}=D_{i,r-1}$
+    \item $S_{i,r-1}=Crashed \Longrightarrow ( M_{i,j,r}=Lost, D_{i,r} \in \{Lost, FinalDecision\} )$
+    \item $S_{i,0} = Active,\ D_{i,0} \in InitialDecision$
+    \item $( \exists i, r,\ D_{i,r} \in \{Lost\} \cup FinalDecision ) \Longrightarrow ( \forall r'>r,\ D_{i,r'} = D_{i,r} )$
+\end{enumerate}
+
+\textbf{Atomic Commit.}
+\begin{enumerate}
+    \item $InitialDecision = \{init\_commit, init\_abort\}$, $FinalDecision = \{final\_commit, final\_abort\}$
+    \item $\forall i,\ D_{i, R} \in FinalDecision \cup \{Lost\}$
+    \item $\nexists i,j,\ D_{i,R}=final\_commit \land D_{j,R}=final\_abort$
+    \item $( \exists i,\ D_{i,0}=init\_abort ) \Longrightarrow ( \nexists i,\ D_{i,R}=final\_commit )$
+    \item $( \forall i,\ D_{i,0}=init\_commit ) \land ( \nexists i, r,\ S_{i,r}=Crashed ) \Longrightarrow ( \forall i,\ D_{i,R}=final\_commit)$
+\end{enumerate}
+
+\textbf{Consensus.}
+\begin{enumerate}
+    \item $InitialDecision = \{init\_zero, init\_one\}$, $FinalDecision = \{final\_zero, final\_one\}$
+    \item $\forall i,\ D_{i, R} \in FinalDecision \cup \{Lost\}$
+    \item $\nexists i,j,\ D_{i,R}=final\_zero \land D_{j,R}=final\_one$
+    \item $( \nexists i,\ D_{i,0}=init\_zero ) \Longrightarrow ( \nexists i,\ D_{i,R}=final\_zero )$
+    \item $( \nexists i,\ D_{i,0}=init\_one ) \Longrightarrow ( \nexists i,\ D_{i,R}=final\_one )$
+\end{enumerate}
+
+We write \textbf{$a$N-$b$R} for a setting with $a$ nodes and $b$ rounds, hence up to $b-1$ crashes.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Learning Framework}
+\label{sec:framework}
+
+\subsection{RL Formulation}
+
+All nodes share one policy.
+In round $r$, a live node's observation is its \emph{inbox}: the $N$ values it received (its own included, {\tt Lost} for missing messages) and a round token.
+The policy maps the inbox to the node's next state.
+After $R$ rounds, the run is checked against the requirements of Section~\ref{sec:protocol}; the reward is $+1$ if all hold and $-4$ otherwise.
+A training epoch samples input patterns (initial states, crash schedule, delivered messages), plays them, and updates the policy; patterns that failed in the last evaluation are sampled more often.
+Training succeeds when the policy passes \emph{every} pattern of the setting.
+
+\subsection{Permutation Invariance}
+
+In a broadcast protocol, a node treats received values as votes in ballot boxes: if node 1 receives \tok{1} from node 2 and \tok{2} from node 3, swapping the senders does not change its decision.
+So the inbox is a multiset, not a sequence.
+We use this in two places.
+
+\textbf{Invariant policies.}
+\emph{MLP-op} one-hot encodes each token and mean-pools over the inbox before an MLP, as in Deep Sets~\cite{deepset}.
+\emph{Set Transformer}~\cite{set-transformer} embeds the tokens, encodes them with self-attention without positional encoding, and pools them with attention from learned queries.
+A plain MLP over the token sequence is the non-invariant baseline.
+Nodes with identical inboxes are forced to take the same action, since a deterministic protocol must map equal inputs to equal outputs.
+
+\textbf{Reduced training set.}
+Input patterns that differ only by renaming nodes are equivalent for an invariant policy.
+We remove them in three levels: equal initial-state assignments, then equal crash patterns, then equal message-delivery patterns.
+Table~\ref{tab:dataset} shows the effect.
+A policy that is invariant and passes the reduced set also passes the full set (Table~\ref{tab:reduced}); the plain MLP does not.
+
+\subsection{Verification}
+
+For small settings we enumerate every input pattern.
+For larger ones we use the SMT solver Z3~\cite{z3}: we tabulate the policy's transition for every possible inbox and let Z3 search for a run that violates a requirement.
+For generalization (Section~\ref{sec:generalization}) we use an exact checker that is specific to invariant policies.
+Since the policy depends only on the multiset of values a node sees, the global state of a run is fully described by the number of live nodes holding each value.
+The checker explores these counts over all crash schedules and message losses.
+Each setting takes well under a second, so it covers every setting up to 10 nodes and 10 rounds.
+It agreed with the enumerating simulator on 360 of 360 randomly perturbed policies (3 and 4 nodes, up to 4 rounds).
+On the saved models it also agrees with the repository's own verifiers on all ten larger settings we cross-checked: AC 4N-4R, 5N-5R, 6N-5R and 7N-5R with Z3; Consensus 4N-4R and 5N-4R by enumeration, 5N-3R with the simulator, and 6N-6R, 7N-6R and 7N-7R with Z3.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Training Results}
+\label{sec:training}
+
+\begin{table}[t]
+\centering
+\caption{Number of input patterns, full and reduced by invariance (level 3). SimpleMajority is a one-round majority vote used as a test protocol.}
+\label{tab:dataset}
+\begin{tabular}{lccrr}
+\toprule
+Protocol & Nodes & Rounds & Full & Reduced \\
+\midrule
+SimpleMajority & 5 & 1 & 46,112 & 608 \\
+SimpleMajority & 6 & 1 & 1,171,520 & 3,118 \\
+Atomic Commit & 3 & 3 & 2,024 & 330 \\
+Atomic Commit & 4 & 3 & 29,200 & 1,481 \\
+Atomic Commit & 5 & 3 & 376,352 & 6,796 \\
+Atomic Commit & 6 & 3 & 4,460,608 & 31,868 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Models trained on the reduced set of AC, then verified on the reduced and the full set (failed / total).}
+\label{tab:reduced}
+\begin{tabular}{lcccc}
+\toprule
+Model & Nodes & Rounds & Reduced & Full \\
+\midrule
+MLP & 3 & 2 & 0 / 52 & 69 / 200 \\
+MLP-op & 3 & 2 & 0 / 52 & 0 / 200 \\
+Set Transformer & 3 & 2 & 0 / 52 & 0 / 200 \\
+Set Transformer & 4 & 2 & 0 / 69 & 0 / 1040 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Invariance speeds up training.}
+We trained each model 10 times per setting with an epoch limit and the same number of samples and updates per algorithm.
+Figure~\ref{fig:converge} shows the success rate and the epochs needed.
+The invariant models converge more often and faster than the MLP.
+MLP-op is often as fast as the Set Transformer, and much cheaper per epoch, so attention is not what makes training converge.
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figure/merged_success_rate.png}
+        \caption{Success rate}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figure/merged_convergence_comparison.png}
+        \caption{Epochs to converge}
+    \end{subfigure}
+    \caption{Training of different models. sm-3-1 is SimpleMajority with 3 nodes and 1 round; ac-3-2 is AC with 3 nodes and 2 rounds.}
+    \label{fig:converge}
+\end{figure}
+
+\textbf{Only a Monte Carlo update succeeds.}
+We compare A2C~\cite{A2C}, DQN~\cite{DQN}, and a degraded DQN whose target is the final reward of the run instead of a bootstrapped estimate, i.e.\ a Monte Carlo (MC) update.
+All use the Set Transformer and the reduced set, with a limit of 500 epochs and 10 runs per case.
+Table~\ref{tab:rl} shows that only MC-DQN learns correct protocols.
+We trained with greedy action selection; enabling $\epsilon$-greedy exploration did not improve convergence in a follow-up test.
+
+\begin{table}[t]
+\centering
+\caption{Training success of RL algorithms (10 runs each).}
+\label{tab:rl}
+\begin{tabular}{lll}
+\toprule
+Algorithm & Atomic Commit & Consensus \\
+\midrule
+A2C & 0/10 on 3N-2R & 0/10 on 3N-2R \\
+DQN & 0/10 on 3N-2R & 0/10 on 3N-2R \\
+MC-DQN & \textbf{10/10 on 3N-3R and 4N-4R} & \textbf{10/10 on 3N-3R and 4N-4R} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.6\linewidth]{fig/two_cases.pdf}
+    \caption{Two cases that impede training.}
+    \label{fig:2case}
+\end{figure}
+
+\textbf{Why training is hard.}
+RL learns the transition that is best on average, and two situations work against a protocol that must be correct in every case (Figure~\ref{fig:2case}).
+In case~1 the data are skewed: most initial states should reach final state~1, few final state~2.
+A policy that always goes to final state~1 is 99\% correct but never 100\%.
+Resampling the failed patterns fixes this but leads to case~2.
+Initial states~1 and~2 can both reach intermediate state~1, after which they need different final states.
+Updates from the two cases pull the same transition in opposite directions, and a bootstrapped update spreads this conflict back to earlier rounds, so A2C and DQN oscillate and never converge.
+The MC target ties each transition directly to the outcome of its own run and converges.
+Its loss still oscillates (Figure~\ref{fig:loss}): errors are fixed by resampling, that is by statistics, not by logic.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{fig/training_loss.pdf}
+    \caption{3N-2R}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{fig/training_loss_2.pdf}
+    \caption{4N-2R}
+  \end{subfigure}
+  \caption{Training loss of successful MC-DQN runs.}
+  \label{fig:loss}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Generalization to More Nodes}
+\label{sec:generalization}
+
+An invariant policy accepts inboxes of any size, so a model trained on 3 nodes can run unchanged on any cluster.
+We take the two saved MC-DQN Set Transformer models trained on 3N-3R and check them exactly on every setting with $N = 3,\dots,10$ and $R = 2,\dots,N$ (Table~\ref{tab:grid}).
+
+\begin{table}[t]
+\centering
+\caption{Exact verification (count-based checker, Section~\ref{sec:framework}) of the saved models trained on 3N-3R (\cmark: no failing run, \xmark: at least one failing run). Rows are nodes $N$, columns rounds $R$, with up to $R-1$ crashes.}
+\label{tab:grid}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{c|ccccccccc}
+\multicolumn{10}{c}{\textbf{Atomic Commit}} \\
+\toprule
+$N \backslash R$ & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 \\
+\midrule
+3 & \cmark & \cmark &&&&&&& \\
+4 & \cmark & \cmark & \xmark &&&&&& \\
+5 & \cmark & \cmark & \cmark & \xmark &&&&& \\
+6 & \cmark & \cmark & \cmark & \cmark & \xmark &&&& \\
+7 & \cmark & \cmark & \cmark & \xmark & \xmark & \xmark &&& \\
+8 & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark && \\
+9 & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \\
+10 & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+\bottomrule
+\end{tabular}
+\hspace{1em}
+\begin{tabular}{c|ccccccccc}
+\multicolumn{10}{c}{\textbf{Consensus}} \\
+\toprule
+$N \backslash R$ & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 \\
+\midrule
+3 & \cmark & \cmark &&&&&&& \\
+4 & \xmark & \cmark & \cmark &&&&&& \\
+5 & \xmark & \xmark & \cmark & \cmark &&&&& \\
+6 & \xmark & \xmark & \xmark & \cmark & \cmark &&&& \\
+7 & \xmark & \xmark & \xmark & \cmark & \cmark & \xmark &&& \\
+8 & \xmark & \xmark & \xmark & \xmark & \cmark & \cmark & \xmark && \\
+9 & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \\
+10 & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Generalization is irregular.}
+Both models are correct on some larger clusters: AC up to 6N-5R, Consensus up to 8N-7R.
+But the pattern has holes.
+The Consensus model is correct for 7N-6R and 8N-7R and fails 5N-3R (3 of 11,238 patterns of the reduced set fail); the AC model is correct for 6N-5R and fails 4N-4R.
+Of the 36 settings with $3 \le R \le N \le 10$, the AC model passes 9 and the Consensus model 11.
+So there is no cluster size below which every setting passes, and a result on one large setting says nothing about the smaller ones.
+
+\textbf{The learned logic is not the problem.}
+We keep the weights and change only the input: every inbox is replaced by a 3-token inbox containing the same \emph{set} of values (\tok{4444445} becomes \tok{445}).
+With this change, both models pass all 36 settings, and all 55 settings up to 12 nodes.
+So both models learned a rule that is correct for every cluster size we checked; they fail because a larger inbox looks different to the network.
+The next section explains how.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Why RL Policies Do Not Generalize: The Counting Problem}
+\label{sec:why}
+
+\subsection{Invariant Networks See Proportions}
+
+Let $A$ be the token alphabet: the protocol states, {\tt Lost}, and the round tokens.
+An inbox of $N$ messages plus one round token is a multiset over $A$ with counts $c \in \mathbb{N}^{A}$, $\sum_a c_a = N+1$.
+Its \emph{empirical distribution} is $\mu = c / (N+1)$, a point of the probability simplex $\Delta(A)$.
+
+\begin{lemma}[Replication invariance]
+\label{lem:prop}
+For MLP-op and the Set Transformer, the Q-vector of an inbox depends on the inbox only through $\mu$: there is a continuous $G: \Delta(A) \to \mathbb{R}^{k}$ with $Q(\text{inbox}) = G(\mu)$.
+In particular, repeating every token of an inbox $m$ times does not change the output.
+\end{lemma}
+
+\begin{proof}[Proof sketch]
+For MLP-op the pooled vector is $\sum_a \mu_a\, \mathrm{onehot}(a)$.
+For the Set Transformer, tokens with equal values have equal embeddings, and an attention read-out over the set is
+\[
+  \mathrm{Att}(q, X) \;=\; \frac{\sum_j e^{q \cdot k_j} v_j}{\sum_j e^{q \cdot k_j}}
+  \;=\; \frac{\sum_{a} \mu_a\, e^{q \cdot k_a} v_a}{\sum_{a} \mu_a\, e^{q \cdot k_a}},
+\]
+a continuous function of $\mu$ (the denominator is positive on $\Delta(A)$).
+Self-attention and induced attention (SAB, ISAB) map each token to a function of its own value and of such read-outs, so tokens with equal values stay equal and the distribution of the outputs is again a continuous function of $\mu$.
+The pooling layer (PMA) is an attention read-out.
+By induction over the layers, the output is $G(\mu)$ with $G$ continuous.
+\end{proof}
+
+Permutation invariance removes the order of messages but keeps their proportions.
+A protocol rule, however, is often about \emph{presence} (\enquote{is there an abort vote?}) or about counts relative to $N$ (\enquote{more than half?}).
+The rest of this section shows what that mismatch costs.
+
+\subsection{A Single Message Fades}
+
+\begin{theorem}[Dilution]
+\label{thm:dilution}
+Let $I_N$ and $J_N$ be two families of inboxes whose distributions converge to the same point $\mu^\ast$ as $N \to \infty$, and let the policy act greedily on $G$ as in Lemma~\ref{lem:prop}.
+If $G(\mu^\ast)$ has a unique largest entry $a^\ast$, then there is $N_0$ such that the policy takes action $a^\ast$ on both $I_N$ and $J_N$ for all $N \ge N_0$.
+\end{theorem}
+
+\begin{proof}
+Let $\delta > 0$ be the gap between the largest and second-largest entry of $G(\mu^\ast)$.
+By continuity there is $\varepsilon > 0$ such that $\|\mu - \mu^\ast\| < \varepsilon$ implies $\|G(\mu) - G(\mu^\ast)\|_\infty < \delta/2$, and then $a^\ast$ is still the largest entry.
+Both families are within $\varepsilon$ of $\mu^\ast$ for all large $N$.
+\end{proof}
+
+The inboxes $\{x, y^{N-1}\}$ and $\{y^{N}\}$ (with the same round token) have distributions that differ by $1/(N+1)$ in two coordinates, so they converge to the same point.
+A single message eventually has no effect.
+For Atomic Commit, this rules out correctness for all $N$:
+
+\begin{corollary}
+\label{cor:ac}
+Any correct AC protocol must take different round-1 actions on the inboxes
+\[
+  \{\mathtt{LocalAbort}, \mathtt{LocalCommit}^{N-1}\} \quad\text{and}\quad \{\mathtt{LocalCommit}^{N}\},
+\]
+for every $N$.
+Hence a policy as in Lemma~\ref{lem:prop}, with a unique largest entry at the common limit, is incorrect for all sufficiently large $N$.
+\end{corollary}
+
+\begin{proof}
+Consider two runs without crashes: in one, all nodes start with {\tt LocalCommit}; in the other, one node starts with {\tt LocalAbort}.
+Without crashes every node receives every message, so in round 1 all nodes of a run see the same inbox, which is one of the two inboxes above.
+If the policy maps both to the same action, the global states of the two runs are identical after round 1, and so are all later rounds and the final decisions.
+But requirement 5 forces {\tt Commit} in the first run, and requirement 4 forbids it in the second.
+The second statement follows from Theorem~\ref{thm:dilution}.
+\end{proof}
+
+The unique-maximum condition excludes only exact ties of Q-values at the limit, which a trained network does not produce in practice.
+The saved AC model behaves as predicted: it separates the two round-1 inboxes up to 76 nodes, and from 77 nodes on it answers $\{\mathtt{LocalAbort}, \mathtt{LocalCommit}^{N-1}\}$ as if all nodes had voted to commit.
+
+\subsection{The Round Flag Fades}
+
+The round token is one token among $N+1$, so it is a single message too.
+Its weight $1/(N+1)$ goes to zero, and a middle-round inbox and a last-round inbox with the same messages converge to the same distribution.
+By Theorem~\ref{thm:dilution}, the policy eventually gives the same kind of answer in both rounds, although it must output an intermediate state in one and a final state in the other.
+In the saved models, the Q-vectors of the middle-round and last-round inbox $\{\mathtt{DN1}^{5000}\}$ differ by less than $0.01$ in every entry.
+
+This failure dominates in practice.
+For each failing setting in the $3 \le R \le N \le 10$ grid we took the first failing run found by the checker: in 26 of 27 failing AC settings and 23 of 25 failing Consensus settings, a node answered for the wrong kind of round, for example a final state before the last round.
+
+\subsection{Small Clusters Do Not Determine a Threshold}
+
+Theorems are about the limit $N \to \infty$; failures at 4 or 5 nodes need a second explanation.
+Many protocol rules compare a proportion with a threshold: \enquote{any $X$} is $c_X/N > 0$, a majority $c_X/N > 1/2$, a Byzantine quorum $c_X/N > 2/3$.
+
+\begin{proposition}[Unidentified threshold]
+\label{prop:threshold}
+Let the rule be \enquote{yes iff $c/N > \theta$} and let the training sizes be a finite set $\mathcal{N}$.
+Let $\ell$ be the largest fraction $k/N \le \theta$ and $h$ the smallest fraction $k/N > \theta$ over $N \in \mathcal{N}$.
+Every boundary $t \in [\ell, h)$ classifies all training inboxes correctly, and for any two such boundaries $t < t'$ there is a cluster size $N'$ with a fraction $k/N' \in (t, t']$, on which the two rules disagree.
+\end{proposition}
+
+\begin{proof}
+The training labels only depend on which side of $\theta$ each training fraction lies, and no training fraction lies in $(\ell, h)$.
+Fractions $k/N'$ are dense in $[0,1]$ as $N'$ grows, so one lies in $(t, t']$.
+\end{proof}
+
+\begin{table}[t]
+\centering
+\caption{What 3-node training shows about a threshold, and where larger clusters land.}
+\label{tab:interval}
+\begin{tabular}{lll}
+\toprule
+True rule & Training on $N=3$ fixes & Larger cluster inside the gap \\
+\midrule
+any $X$ ($> 0$) & $0/3$ is no, $1/3$ is yes & $1/7$: one $X$ among 7 \\
+majority ($> 1/2$) & $1/3$ is no, $2/3$ is yes & $3/7$, $4/7$ \\
+quorum ($> 2/3$) & $2/3$ is no, $3/3$ is yes & $3/4$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The network places its boundary somewhere in the gap (Table~\ref{tab:interval}), and gradient descent gives no reason to place it at the true threshold.
+Which settings then fail depends on whether a run of that setting reaches an inbox whose proportion lies between the learned and the true boundary.
+The set of reachable inboxes changes with both $N$ and the number of crashes, which is why Table~\ref{tab:grid} has holes instead of a single cutoff.
+For \enquote{any $X$} rules the situation is worst: the true boundary is the endpoint $0$, and by Theorem~\ref{thm:dilution} a continuous $G$ cannot stay on it.
+
+\subsection{Examples from the Trained Models}
+
+Table~\ref{tab:flip} lists single inboxes on which the saved models change their answer as $N$ grows.
+They are inboxes in isolation; whether a run reaches them depends on $N$, $R$ and the crashes.
+The last AC row explains why every AC setting with $N \ge 8$ fails: in the run without crashes in which all nodes start with {\tt LocalCommit}, the model drives all nodes to \tok{DN0}, and from 8 nodes on it maps the last-round inbox $\{\mathtt{DN0}^{N}\}$ to an intermediate state instead of {\tt Commit}.
+
+\begin{table}[t]
+\centering
+\caption{Answers of the saved models on fixed inbox shapes as $N$ grows (checked for $N \le 300$). Intermediate states are learned symbols; e.g.\ the AC model uses \tok{DN0} to signal that all votes were commit.}
+\label{tab:flip}
+\small
+\begin{tabular}{lllp{6.8cm}}
+\toprule
+Model & Round & Inbox & Answer \\
+\midrule
+AC & first & $\{\mathtt{LocalAbort}, \mathtt{LocalCommit}^{N-1}\}$ & \tok{DN1} for $N \le 76$, then \tok{DN0} (same as all-commit) \\
+AC & first & $\{\mathtt{LocalAbort}^{N}\}$ & \tok{DN1} for $N \le 18$, then {\tt Commit} (final, and wrong) \\
+AC & middle & $\{\mathtt{DN1}^{N}\}$ & \tok{DN1} for $N \le 8$, then {\tt Abort} (final too early) \\
+AC & last & $\{\mathtt{DN0}, \mathtt{DN1}^{N-1}\}$ & {\tt Commit} for $N \le 6$, then {\tt Abort} \\
+AC & last & $\{\mathtt{DN0}^{N}\}$ & {\tt Commit} for $N \le 7$, then \tok{DN0} (not final) \\
+\midrule
+Consensus & middle & $\{\mathtt{DN1}^{N}\}$ & \tok{DN1} for $N \le 10$, then {\tt Zero} (final too early) \\
+Consensus & middle & $\{\mathtt{DN1}, \mathtt{DN0}^{N-1}\}$ & \tok{DN1} for $N \le 8$, {\tt One} for $9 \le N \le 139$, then \tok{DN0} \\
+Consensus & last & $\{\mathtt{DN0}^{N}\}$ & {\tt One} for $N \le 65$, then \tok{DN0} (not final) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The Problem Is Not Specific to RL}
+
+Proposition~\ref{prop:threshold} is about learning from small clusters, not about trial and error.
+To confirm this we trained a small MLP \emph{supervised} on the correct answers of one-round threshold rules and checked it exactly for every vote count up to $N = 100$ (Table~\ref{tab:quorum}, top two input formats).
+With proportions as input (mean pooling), majority is learned correctly in 4 of 10 seeds from $N=3$, while the $2/3$ rule is never learned and fails just beyond the largest training size, even after training on $N = 3,\dots,7$.
+RL adds the convergence problems of Section~\ref{sec:training}, but the generalization problem is already present with perfect labels.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Remedies and Their Limits}
+\label{sec:remedies}
+
+\subsection{Duplicate-Blind Input for \enquote{Any} Rules}
+
+AC and Consensus only ask whether a value is present.
+We can build this into the policy: it sees \emph{which} values are present, not how many (max pooling instead of mean pooling in MLP-op, or removing duplicate tokens before the Set Transformer).
+The input then becomes finite: with values $\{0, 1, {\tt Lost}\}$ and the node's own value always present, there are 6 possible inboxes per round type, and a larger cluster adds none.
+
+\textbf{Exhaustive check.}
+There are $2^{18}$ duplicate-blind policies that output an intermediate state before the last round and a final state in it.
+We tested all of them.
+For AC, 64 are correct on 3N-3R, and only half of those are correct for all $N = 4,\dots,8, 10$ and $R = 3,\dots,N$; for Consensus 128 of 256.
+The policies that are correct on both 3N-3R and 3N-4R are \emph{all} correct on that grid (32 for AC, 128 for Consensus).
+A 3-round run has a single middle round, so 3N-4R is needed to fix the transition from one middle round to another.
+A trained network is less constrained than these policies, since it may output an intermediate state in the last round.
+For it, 3-node runs miss one more input class that larger clusters produce: a last-round inbox holding $0$, $1$ and {\tt Lost} together.
+Adding 4N-3R and 4N-4R covers this class, after which no new class appears up to 10 nodes.
+So with duplicate-blind input, training on 3 and 4 nodes with 3 and 4 rounds suffices for every setting we checked: generalization becomes a matter of covering a finite input set instead of extrapolating.
+
+\textbf{Training.}
+Table~\ref{tab:fix} compares the input formats when trained with RL on a single setting (5 seeds, 7 minutes per run).
+Of the runs that finished training, 8 of 14 max-pooling models pass the full grid $N = 4,\dots,10$, $R = 3,\dots,N$, against 1 of 9 for mean pooling and 1 of 7 for the Set Transformer.
+The remaining failures are consistent with the missing input class or missing round count above.
+The fix does not help convergence: AC runs often ran out of time.
+
+\begin{table}[t]
+\centering
+\caption{RL training with different input formats (5 seeds each). Passing means no failing run on every setting with $N = 4,\dots,10$, $R = 3,\dots,N$.}
+\label{tab:fix}
+\begin{tabular}{llccc}
+\toprule
+Model & Protocol, trained on & Trained & Pass $R=3$ & Pass all $R$ \\
+\midrule
+\multirow{4}{*}{MLP-op, max pooling} & AC, 3N-3R & 3/5 & 2 & 2 \\
+ & Consensus, 3N-3R & 5/5 & 5 & 2 \\
+ & AC, 3N-4R & 1/5 & 0 & 0 \\
+ & Consensus, 3N-4R & 5/5 & 4 & 4 \\
+\midrule
+\multirow{4}{*}{MLP-op, mean pooling} & AC, 3N-3R & 2/5 & 0 & 0 \\
+ & Consensus, 3N-3R & 4/5 & 1 & 1 \\
+ & AC, 3N-4R & 1/5 & 0 & 0 \\
+ & Consensus, 3N-4R & 2/5 & 0 & 0 \\
+\midrule
+\multirow{4}{*}{Set Transformer} & AC, 3N-3R & 0/5 & -- & -- \\
+ & Consensus, 3N-3R & 3/5 & 1 & 0 \\
+ & AC, 3N-4R & 0/5 & -- & -- \\
+ & Consensus, 3N-4R & 4/5 & 1 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Counting Rules Need More Than Invariance}
+
+Duplicate-blind input is the special case of a threshold at $0$.
+Majority and quorum rules need counts, and presence alone cannot express them: in Table~\ref{tab:quorum} the presence input fails majority at $N=5$ and cannot even fit the training data once $N=5$ is included.
+A possible input reports each count as a level relative to $N$: none, up to $1/3$, up to $1/2$, up to $2/3$, below $N$, all.
+The network still has to learn which level matters.
+In the supervised test it learns majority from $N = 3$ and the $2/3$ rule from $N = 3, 4$, correct up to $N = 100$ in all seeds.
+But choosing the levels $1/3, 1/2, 2/3$ is an assumption that decisions depend on simple fractions of $N$; it is stronger than permutation invariance and weakens the claim of zero human knowledge.
+We have not tested it with RL or on a multi-round quorum protocol.
+
+\begin{table}[t]
+\centering
+\caption{Supervised learning of one-round rules \enquote{yes iff yes-votes $> \theta N$}: seeds (of 10) correct for every vote count up to $N = 100$. ``--'': the input cannot fit the training data.}
+\label{tab:quorum}
+\begin{tabular}{llcccc}
+\toprule
+Input & Rule & Train $N=3$ & $N=3,4$ & $N=3..5$ & $N=3..7$ \\
+\midrule
+\multirow{2}{*}{Presence} & $> 1/2$ & 0 & 0 & -- & -- \\
+ & $> 2/3$ & 0 & -- & -- & -- \\
+\multirow{2}{*}{Proportion (mean pooling)} & $> 1/2$ & 4 & 4 & 10 & 10 \\
+ & $> 2/3$ & 0 & 0 & 0 & 0 \\
+\multirow{2}{*}{Level relative to $N$} & $> 1/2$ & 10 & 10 & 10 & 10 \\
+ & $> 2/3$ & 0 & 10 & 10 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Where Invariance Itself Breaks}
+
+Permutation invariance holds for honest, broadcast, crash-fault protocols.
+It does not hold in general:
+\begin{itemize}
+    \item \textbf{Byzantine faults.} A Byzantine node can send different values to different receivers. Detecting this, or discarding a sender's conflicting messages, needs the sender's identity, which an invariant policy throws away. Counting by level also counts senders, so it cannot tell an equivocating node from two honest ones.
+    \item \textbf{Weighted votes and reputation}~\cite{algorand}: a message's weight depends on its sender. Splitting weights into unit votes restores invariance only for simple weight schemes.
+    \item \textbf{History and asynchrony.} Protocols such as Paxos~\cite{paxos} depend on ballot numbers, leaders and earlier messages of the same sender, which a per-round multiset does not capture. Our simulator is also synchronous.
+\end{itemize}
+
+\subsection{Divide and Conquer Does Not Help}
+
+An early design ran a 3-node protocol in every group of 3 nodes and let a learned second layer combine the group results in the last round, so that only 3-node inputs would ever be seen.
+It fails for a reason unrelated to learning.
+Groups do not exchange messages in the middle rounds, so a group's result can end up known to a single node; if that node crashes during the final exchange, the other nodes disagree.
+We enumerated every permutation-invariant 3-node protocol that is correct on 3N-3R (1,280 for AC, 2,048 for Consensus): none admits any correct second layer at 4N-4R.
+With groups of 3 the design tolerates at most 2 crashes, fewer than the one-layer models.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Related Work}
+
+Hui et al.~\cite{AI-protocol} learn distributed protocols with RL and zero human knowledge, focusing on correctness and verification; we focus on training speed and on generalization in $N$.
+Deep Sets~\cite{deepset} and the Set Transformer~\cite{set-transformer} provide the permutation-invariant architectures we use.
+Veli\v{c}kovi\'{c} et al.~\cite{softmax-not-enough} prove that softmax attention cannot stay sharp as the number of items grows, which is the general form of the dilution in Section~\ref{sec:why}.
+Parameterized model checking of fault-tolerant algorithms abstracts message counters into intervals defined by thresholds such as $N/2$ and $N/3$~\cite{counter-attack}; our level input is the learning counterpart of this abstraction and a possible route to proofs for all $N$.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Discussion and Limitations}
+
+\textbf{Correctness for all $N$ remains unproven.}
+Our checks are exact but finite: up to 10 nodes for the trained models and 12 for the shrunk-input models.
+Duplicate-blind policies make the input finite, which suggests a proof, but we have not written one.
+
+\textbf{Convergence is a separate problem.}
+Invariance reduces the training set and speeds up training, but the oscillation of Section~\ref{sec:training} remains, and AC often did not converge within the time limit even with duplicate-blind input.
+
+\textbf{Human knowledge.}
+Every remedy that helps generalization adds an assumption about the rule: permutation invariance, then \enquote{only presence matters}, then \enquote{only simple fractions of $N$ matter}.
+Each is reasonable for some protocol families and wrong for others, and each moves the approach further from learning with zero knowledge.
+
+\textbf{Verification cost and interpretability.}
+Exhaustive verification grows exponentially even with invariance; Z3 and the count-based checker push the limit but do not remove it.
+The learned protocols assign their own meanings to intermediate states and are hard to read.
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Future Work}
+
+We turn to large language models (LLMs) and ask how well they design protocols from a specification.
+An LLM writes a protocol as a program, so it can state a rule such as \enquote{abort if any message is Abort} directly, without a learned numeric representation that changes with $N$.
+Whether this avoids the counting problem in practice is an open question.
+
+\textbf{Task.} The model receives the specification of Section~\ref{sec:protocol}: the system model, the allowed actions and the requirements, given either in natural language or as mathematical definitions.
+It returns a protocol, either as code for the node interface of our simulator or as a TLA+ specification~\cite{tla}.
+
+\textbf{Verification.} We check every answer mechanically and do not rely on manual review.
+\begin{itemize}
+    \item Code for the simulator interface is checked by the same tools as the RL policies: enumeration and Z3 for small settings, and the count-based checker of Section~\ref{sec:framework} for rules that depend only on the counts of each value, which covers clusters of 10 nodes and more in seconds.
+    \item TLA+ specifications are model-checked with TLC~\cite{tlc} for fixed $N$ and $F$. A correctness proof for all $N$, for example with the TLA+ proof system or with threshold-based parameterized model checking~\cite{counter-attack}, is a further step.
+\end{itemize}
+Counterexamples from either tool can be returned to the model as feedback, which gives an automatic generate--check--repair loop.
+
+\textbf{Questions.}
+(1) Do LLM-designed protocols stay correct as $N$ grows, where the RL policies do not?
+(2) How many rounds of feedback does a correct answer need, and does the form of the specification matter?
+(3) Can LLMs handle the settings where invariance fails, such as Byzantine faults, and protocols that are not well known, where the model cannot recall a textbook solution?
+(4) Can LLMs write TLA+ models of the protocols they design that are faithful enough to check~\cite{sysmobench}?
+
+%%%%%%%%%%%%%%%%%%%
+
+\section{Conclusion}
+
+We studied whether RL can learn distributed protocols that are correct on clusters larger than the ones it was trained on, using the permutation invariance of broadcast protocols.
+Invariance is useful: it shrinks the training set by up to two orders of magnitude without losing correctness, speeds up convergence, and makes the learned models correct on some larger clusters.
+But generalization is irregular, and we showed why.
+Invariant networks see the proportions of values in an inbox, so a single message and the round flag fade as the cluster grows; such a policy cannot implement an \enquote{any message} rule for all cluster sizes, and small clusters do not determine the threshold of a quorum rule.
+A stronger assumption, duplicate-blind input, repairs AC and Consensus on every setting we checked, but it does not cover counting rules, and invariance itself does not hold for Byzantine, weighted or history-dependent protocols.
+Invariance therefore helps training and generalization to some extent, but it cannot solve the generalization problem; we stop the RL direction here.
+
+\section*{Statement on the Use of AI}
+
+This paper was rewritten by an AI model from an earlier version written by the author, and updated with the latest results; the author reviewed the final text.
+We used an AI coding agent to help write the code.
+The code is verified and the results are reproducible: the repository includes unit tests, the count-based checker is cross-checked against the enumerating simulator and the Z3 verifier (Section~\ref{sec:framework}), and every number in this paper can be traced to the code, training logs, saved models and experiment scripts in the repository.
+
+\printbibliography
+
+\end{document}
